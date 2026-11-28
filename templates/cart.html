@@ -779,7 +779,7 @@
             return;
         }
 
-        // Both 'online' (100%) and 'counter' (20% rounded advance) verify through Razorpay first
+        // Both 'online' (100%) and 'counter' (20% rounded advance) verify through Razorpay (or Test Mode bypass)
         launchPaymentFlow(currentActiveOrder);
     }
 
@@ -947,6 +947,34 @@
     }
 
     async function launchPaymentFlow(orderData) {
+        if (IS_TEST_MODE) {
+            try {
+                const verifyRes = await fetch('/api/payment/verify', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        razorpay_order_id: orderData.gateway_order_id || `test_order_${orderData.order_id}`,
+                        razorpay_payment_id: `pay_test_${Date.now()}`,
+                        razorpay_signature: "test_mode_bypass_signature"
+                    })
+                });
+                const verifyData = await verifyRes.json();
+                if (verifyData.success) {
+                    window.location.href = "/menu";
+                } else {
+                    showThemedPopup({
+                        title: "Test Payment Failed",
+                        message: verifyData.error || "Unable to verify test payment.",
+                        icon: "❌",
+                        onResolve: () => { setPayNowUI(); }
+                    });
+                }
+            } catch (e) {
+                setPayNowUI();
+            }
+            return;
+        }
+
         if (!RZP_KEY_ID || RZP_KEY_ID === "" || RZP_KEY_ID === "null") {
             showThemedPopup({
                 title: "Configuration Error",
