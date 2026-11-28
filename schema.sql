@@ -125,7 +125,7 @@ ALTER TABLE orders ADD COLUMN IF NOT EXISTS tax_rate NUMERIC(6,2) NOT NULL DEFAU
 CREATE INDEX IF NOT EXISTS idx_orders_created_status_payment
     ON orders(created_at, order_status, payment_status, payment_method);
 
-ALTER DATABASE hotel_db_mqzs SET timezone TO 'Asia/Kolkata';
+ALTER DATABASE food_preorder_database SET timezone TO 'Asia/Kolkata';
 
 -- ==========================================
 -- 7. Web Push Notification Subscriptions
