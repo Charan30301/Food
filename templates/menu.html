@@ -324,6 +324,12 @@
             color: #ffffff !important;
             box-shadow: 0 10px 30px rgba(16, 185, 129, 0.35) !important;
         }
+        .order-placed-bar.partial-paid-bar {
+            background: linear-gradient(135deg, #f59e0b, #d97706) !important;
+            color: #ffffff !important;
+            box-shadow: 0 10px 30px rgba(245, 158, 11, 0.45) !important;
+            border: 1px solid rgba(255, 255, 255, 0.35) !important;
+        }
 
         .badge { background: rgba(255, 255, 255, 0.2); padding: 0.3rem 0.65rem; border-radius: 8px; font-weight: 800; font-size: 0.85rem; }
 
@@ -913,10 +919,20 @@
                     }
                     lastReportedStatus = data.status;
 
-                    if (data.payment_status === 'paid') {
+                    if (data.payment_status === 'paid' || data.payment_status === 'partial_paid') {
                         cartBar.classList.remove('visible');
                         cartBar.classList.remove('cart-bar-unpaid');
                         orderPlacedBar.classList.add('visible');
+
+                        const barTitleEl = orderPlacedBar.querySelector('h4');
+                        if (data.payment_status === 'partial_paid') {
+                            orderPlacedBar.classList.add('partial-paid-bar');
+                            if (barTitleEl) barTitleEl.textContent = "Partially Paid (20% Done)";
+                        } else {
+                            orderPlacedBar.classList.remove('partial-paid-bar');
+                            if (barTitleEl) barTitleEl.textContent = "Order Placed!";
+                        }
+
                         document.getElementById('activeTokenId').textContent = data.daily_order_number;
 
                         const statusMap = {
@@ -924,19 +940,20 @@
                             'preparing': 'Kitchen is preparing your food',
                             'prepared': 'Food is Prepared & Ready!'
                         };
-                        document.getElementById('orderStatusText').textContent = statusMap[data.status] || data.status.toUpperCase();
+                        let statusDesc = statusMap[data.status] || data.status.toUpperCase();
+                        if (data.payment_status === 'partial_paid' && data.remaining_amount > 0) {
+                            statusDesc += ` • Due at Counter: ₹${Number(data.remaining_amount).toFixed(2)}`;
+                        }
+                        document.getElementById('orderStatusText').textContent = statusDesc;
                         updateStepperDots(data.status);
                     } else {
                         orderPlacedBar.classList.remove('visible');
+                        orderPlacedBar.classList.remove('partial-paid-bar');
                         cartBar.classList.add('visible');
 
                         if (data.status !== 'placed') {
                             cartBar.classList.add('cart-bar-unpaid');
-                            if (data.payment_method === 'counter') {
-                                document.getElementById('cartBarTitle').textContent = "Pay at Counter (Pending)";
-                            } else {
-                                document.getElementById('cartBarTitle').textContent = "Pay Now (Accepted)";
-                            }
+                            document.getElementById('cartBarTitle').textContent = "Pay Now (Accepted)";
                         } else {
                             cartBar.classList.remove('cart-bar-unpaid');
                             const secs = data.seconds_left !== undefined ? data.seconds_left : 60;

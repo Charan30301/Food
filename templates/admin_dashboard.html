@@ -1265,6 +1265,10 @@
                             ? `<span class="order-type-badge parcel">📦 Parcel</span>`
                             : `<span class="order-type-badge dine_in">🍽 Dine In</span>`;
 
+                        const isPartial = order.payment_status === 'partial_paid';
+                        const advancePaid = Number(order.advance_paid || (isPartial ? order.total_amount * 0.20 : 0)).toFixed(2);
+                        const remainingToCollect = Number(order.remaining_amount !== undefined ? order.remaining_amount : (order.total_amount - advancePaid)).toFixed(2);
+
                         card.innerHTML = `
                             <div class="order-head">
                                 <div>
@@ -1274,11 +1278,19 @@
                                     </div>
                                     <div style="font-weight:700; margin-top:0.2rem; font-size:0.9rem;">${order.username}</div>
                                 </div>
-                                <span class="order-pay-method-badge counter">💵 Counter</span>
+                                <span class="order-pay-method-badge counter">${isPartial ? '🟡 20% Paid Online' : '💵 Counter'}</span>
                             </div>
                             <div class="order-items-box">${itemsHtml}</div>
-                            <div class="order-total-line" style="color:#b92c2c;"><span>Collect</span><span>₹${order.total_amount.toFixed(2)}</span></div>
-                            <button class="btn-counter-complete" onclick="event.stopPropagation(); markCounterPaymentComplete(${order.id})">✓ Payment Completed</button>
+                            <div style="font-size:0.78rem; color:#475569; display:flex; justify-content:space-between; margin-top:4px;">
+                                <span>Total Bill:</span><span>₹${Number(order.total_amount).toFixed(2)}</span>
+                            </div>
+                            <div style="font-size:0.78rem; color:#059669; display:flex; justify-content:space-between;">
+                                <span>Online Advance (20%):</span><span>- ₹${advancePaid}</span>
+                            </div>
+                            <div class="order-total-line" style="color:#b92c2c; border-top:1px dashed #cbd5e1; padding-top:4px; margin-top:4px;">
+                                <span>Remaining to Collect:</span><span>₹${remainingToCollect}</span>
+                            </div>
+                            <button class="btn-counter-complete" onclick="event.stopPropagation(); markCounterPaymentComplete(${order.id}, '${remainingToCollect}')">✓ Collect ₹${remainingToCollect} & Complete</button>
                         `;
                         counterGrid.appendChild(card);
                     });
@@ -1297,8 +1309,9 @@
             loadAdminOrders();
         }
 
-        async function markCounterPaymentComplete(orderId) {
-            const confirmed = await showAdminConfirm("Verify Cash Payment", `Has cash payment been received for Order #${orderId}?`);
+        async function markCounterPaymentComplete(orderId, remainingAmt = '') {
+            const amtText = remainingAmt ? `remaining balance of ₹${remainingAmt}` : `cash payment`;
+            const confirmed = await showAdminConfirm("Verify Counter Balance", `Confirm ${amtText} received at counter for Order #${orderId}?`);
             if (!confirmed) return;
             await fetch("/api/admin/order/complete-counter-payment", {
                 method: "POST",
