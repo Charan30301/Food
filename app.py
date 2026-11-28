@@ -58,6 +58,18 @@ DB_CONFIG = {
     "port": int(os.environ.get("DB_PORT", 5432))
 }
 
+
+def get_db():
+    if psycopg is None:
+        raise RuntimeError("The psycopg database package is not installed")
+
+    db_url = os.environ.get("DATABASE_URL")
+    connect_kwargs = {"row_factory": dict_row} if dict_row else {}
+    if db_url:
+        return psycopg.connect(db_url, **connect_kwargs)
+    return psycopg.connect(**DB_CONFIG, **connect_kwargs)
+
+
 IST = ZoneInfo("Asia/Kolkata")
 
 def to_ist(dt):
@@ -67,13 +79,17 @@ def to_ist(dt):
         dt = dt.replace(tzinfo=timezone.utc)
     return dt.astimezone(IST)
 
-def get_db():
-    if psycopg is None or dict_row is None:
-        raise RuntimeError("Install psycopg: pip install psycopg[binary]")
-    conn = psycopg.connect(**DB_CONFIG, row_factory=dict_row)
-    with conn.cursor() as cur:
-        cur.execute("SET TIME ZONE 'Asia/Kolkata';")
-    return conn
+def init_db():
+    db_url = os.environ.get("DATABASE_URL")
+    if not db_url:
+        return
+    with psycopg.connect(db_url) as conn:
+        with conn.cursor() as cur:
+            with open("schema.sql", "r", encoding="utf-8") as f:
+                cur.execute(f.read())
+        conn.commit()
+
+init_db()
 
 UPLOAD_FOLDER = os.path.join(app.root_path, 'static', 'uploads')
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)
