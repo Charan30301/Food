@@ -324,12 +324,6 @@
             color: #ffffff !important;
             box-shadow: 0 10px 30px rgba(16, 185, 129, 0.35) !important;
         }
-        .order-placed-bar.partial-paid-bar {
-            background: linear-gradient(135deg, #f59e0b, #d97706) !important;
-            color: #ffffff !important;
-            box-shadow: 0 10px 30px rgba(245, 158, 11, 0.45) !important;
-            border: 1px solid rgba(255, 255, 255, 0.35) !important;
-        }
 
         .badge { background: rgba(255, 255, 255, 0.2); padding: 0.3rem 0.65rem; border-radius: 8px; font-weight: 800; font-size: 0.85rem; }
 
@@ -909,46 +903,42 @@
                             });
                         } else if (data.status === 'prepared') {
                             playReadyChime(); // Play clear chime when food is ready
+                            const dueText = data.payment_status === 'partial'
+                                ? ` Pay remaining ₹${Number(data.counter_due_amount || 0).toFixed(2)} at counter for delivery!`
+                                : ` Ready for delivery/pickup!`;
                             showThemedPopup({
-                                title: "Food Ready!",
-                                message: `Token #${data.daily_order_number} is prepared and ready for delivery/pickup!`,
+                                title: data.payment_status === 'partial' ? "Food Prepared — Pay Balance!" : "Food Ready!",
+                                message: `Token #${data.daily_order_number} is prepared!${dueText}`,
                                 icon: "🍽️",
-                                btnText: "Ready"
+                                btnText: "Okay"
                             });
                         }
                     }
                     lastReportedStatus = data.status;
 
-                    if (data.payment_status === 'paid' || data.payment_status === 'partial_paid') {
+                    if (data.payment_status === 'paid' || data.payment_status === 'partial') {
                         cartBar.classList.remove('visible');
                         cartBar.classList.remove('cart-bar-unpaid');
                         orderPlacedBar.classList.add('visible');
-
-                        const barTitleEl = orderPlacedBar.querySelector('h4');
-                        if (data.payment_status === 'partial_paid') {
-                            orderPlacedBar.classList.add('partial-paid-bar');
-                            if (barTitleEl) barTitleEl.textContent = "Partially Paid (20% Done)";
-                        } else {
-                            orderPlacedBar.classList.remove('partial-paid-bar');
-                            if (barTitleEl) barTitleEl.textContent = "Order Placed!";
-                        }
-
                         document.getElementById('activeTokenId').textContent = data.daily_order_number;
 
+                        const isPartial = data.payment_status === 'partial';
+                        const dueVal = Number(data.counter_due_amount || 0).toFixed(2);
                         const statusMap = {
-                            'accepted': 'Order Accepted by Chef',
-                            'preparing': 'Kitchen is preparing your food',
-                            'prepared': 'Food is Prepared & Ready!'
+                            'accepted': isPartial ? `In Kitchen • Pay ₹${dueVal} at Counter` : 'Order Accepted by Chef',
+                            'preparing': isPartial ? `Preparing • Pay ₹${dueVal} at Counter` : 'Kitchen is preparing your food',
+                            'prepared': isPartial ? `Prepared! Pay ₹${dueVal} at Counter for Delivery` : 'Food is Prepared & Ready!'
                         };
-                        let statusDesc = statusMap[data.status] || data.status.toUpperCase();
-                        if (data.payment_status === 'partial_paid' && data.remaining_amount > 0) {
-                            statusDesc += ` • Due at Counter: ₹${Number(data.remaining_amount).toFixed(2)}`;
+                        document.getElementById('orderStatusText').textContent = statusMap[data.status] || data.status.toUpperCase();
+                        const modalPayInfo = document.getElementById('modalPaymentInfo');
+                        if (modalPayInfo) {
+                            modalPayInfo.textContent = isPartial
+                                ? `20% Advance Paid • Balance ₹${dueVal} Due at Counter`
+                                : 'Payment Verified • Preparing';
                         }
-                        document.getElementById('orderStatusText').textContent = statusDesc;
                         updateStepperDots(data.status);
                     } else {
                         orderPlacedBar.classList.remove('visible');
-                        orderPlacedBar.classList.remove('partial-paid-bar');
                         cartBar.classList.add('visible');
 
                         if (data.status !== 'placed') {
@@ -1146,7 +1136,7 @@
                 return;
             }
             const hasItems = Object.values(cartData || {}).some(qty => Number(qty) > 0);
-            if (hasItems || (activeOrder && activeOrder.payment_status !== 'paid')) {
+            if (hasItems || (activeOrder && !['paid', 'partial'].includes(activeOrder.payment_status))) {
                 cartBar.classList.add('visible');
                 document.getElementById('cartTotalLabel').textContent = `₹${Number(totalPrice || 0).toFixed(2)}`;
             } else {
@@ -1194,7 +1184,7 @@
                 
                 const typeText = order.order_type === 'parcel' ? '📦 Parcel' : '🍽️ Dine In';
                 let payMethodText = '💳 Not Selected';
-                if (order.payment_method === 'counter') payMethodText = '💵 Pay at Counter';
+                if (order.payment_method === 'counter') payMethodText = '🧾 20% Online + Counter';
                 else if (order.payment_method === 'online') payMethodText = '📱 PhonePe/Online';
 
                 card.innerHTML = `
@@ -1210,6 +1200,9 @@
                         <span style="background:#f4efe2; padding:0.15rem 0.45rem; border-radius:6px;">${payMethodText}</span>
                     </div>
                     <div style="font-size:0.82rem; color:var(--brown-light); margin:0.35rem 0;">${order.items.join(', ')}</div>
+                    ${order.payment_method === 'counter' && order.payment_status === 'partial'
+                        ? `<div style="color:#6d28d9; font-size:0.78rem; font-weight:700;">20% Paid: ₹${Number(order.advance_amount || 0).toFixed(2)} • Counter Due: ₹${Number(order.counter_due_amount || 0).toFixed(2)} (No refund on partial cancellation)</div>`
+                        : ''}
                     ${order.cancellation_reason ? `<div style="color:#c94b45; font-size:0.78rem;">Reason: ${order.cancellation_reason}</div>` : ''}
                     <div style="display:flex; justify-content:space-between; font-weight:800; color:var(--gold-dark); margin-top:0.3rem; font-size:0.92rem;">
                         <span>Total (${order.payment_status.toUpperCase()})</span>

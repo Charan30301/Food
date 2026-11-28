@@ -499,20 +499,20 @@
         <p class="themed-dialog-msg">Base Food Bill: <strong id="choiceModalAmountLabel" style="color:var(--gold-dark);">₹0.00</strong></p>
 
         <div class="pay-choice-grid">
-            <button type="button" class="pay-choice-btn" onclick="executePaymentChoice('partial_counter')">
-                <div class="pay-choice-icon">💵</div>
+            <button type="button" class="pay-choice-btn" onclick="executePaymentChoice('counter')">
+                <div class="pay-choice-icon">🧾</div>
                 <div class="pay-choice-info">
-                    <h4>Pay 20% Online Advance + Rest at Counter</h4>
-                    <span>Pay 20% as online cash to confirm your order and pay the rest of the amount after you receive the order.</span>
-                    <strong style="color:var(--gold-dark); display:block; margin-top:4px;" id="counterPayLabel">Pay Now (20%): ₹0.00 • At Counter: ₹0.00</strong>
+                    <h4>Pay 20% Online + Rest at Counter</h4>
+                    <span>Pay 20% now via Razorpay to confirm &amp; send to kitchen. Pay remaining 80% + ₹5 extra charge at counter anytime before pickup. <em>(No refund on cancellation of partial orders.)</em></span>
+                    <strong style="color:var(--gold-dark); display:block; margin-top:4px;" id="counterPayLabel">Pay Now: ₹0 | Counter: ₹0</strong>
                 </div>
             </button>
             <button type="button" class="pay-choice-btn" onclick="executePaymentChoice('online')">
                 <div class="pay-choice-icon">📱</div>
                 <div class="pay-choice-info">
-                    <h4>Full Online Payment (PhonePe / UPI / Card)</h4>
-                    <span>Pay 100% online (+<span id="serviceTaxPercentLabel">5.0</span>% Service Tax).</span>
-                    <strong style="color:#047857; display:block; margin-top:4px;" id="onlinePayLabel">Total: ₹0.00</strong>
+                    <h4>Pay Full Online (100%)</h4>
+                    <span>Complete online payment via Razorpay (+<span id="serviceTaxPercentLabel">5.0</span>% Service Tax).</span>
+                    <strong style="color:#047857; display:block; margin-top:4px;" id="onlinePayLabel">₹0.00</strong>
                 </div>
             </button>
         </div>
@@ -638,7 +638,7 @@
                     setAwaitingAcceptanceUI();
                     return;
                 }
-                if (statusData.has_active_order && statusData.status !== 'placed' && statusData.payment_status !== 'paid') {
+                if (statusData.has_active_order && statusData.status !== 'placed' && !['paid', 'partial'].includes(statusData.payment_status)) {
                     submittedOrderId = statusData.order_id;
                     currentActiveOrder = statusData;
                     orderState = "accepted_unpaid";
@@ -716,18 +716,24 @@
             ? Number(currentActiveOrder.base_amount)
             : (cartTotal > 0 ? cartTotal : (currentActiveOrder ? Number(currentActiveOrder.total_amount) : 0));
 
-        const advance20 = Number((baseAmt * 0.20).toFixed(2));
-        const remaining80 = Number((baseAmt - advance20).toFixed(2));
         const taxVal = Number((baseAmt * (serviceTaxPercent / 100.0)).toFixed(2));
         const onlineTotal = (baseAmt + taxVal).toFixed(2);
+
+        const advance20 = Math.round(baseAmt * 0.20);
+        const remaining80 = Math.round(baseAmt * 0.80);
+        const counterBalance = remaining80 + 5;
 
         document.getElementById("choiceModalAmountLabel").textContent = `₹${baseAmt.toFixed(2)}`;
         document.getElementById("serviceTaxPercentLabel").textContent = serviceTaxPercent;
         
-        document.getElementById("counterPayLabel").textContent = `Pay Now (20%): ₹${advance20.toFixed(2)} | Balance at Counter: ₹${remaining80.toFixed(2)}`;
-        document.getElementById("onlinePayLabel").textContent = `Pay Full: ₹${onlineTotal}`;
+        document.getElementById("counterPayLabel").textContent = `Pay Now (20%): ₹${advance20} • Counter (80% + ₹5): ₹${counterBalance}`;
+        document.getElementById("onlinePayLabel").textContent = `Total: ₹${onlineTotal}`;
 
         document.getElementById("paymentMethodModal").classList.add("open");
+    }
+
+    function closePaymentMethodModal() {
+        document.getElementById("paymentMethodModal").classList.remove("open");
     }
 
     async function executePaymentChoice(method) {
@@ -744,17 +750,36 @@
                 })
             });
             const data = await res.json();
-            if (data.final_total !== undefined) currentActiveOrder.total_amount = Number(data.final_total);
-            if (data.base_amount !== undefined) currentActiveOrder.base_amount = Number(data.base_amount);
-            if (data.payable_now !== undefined) currentActiveOrder.payable_now = Number(data.payable_now);
-            if (data.remaining_amount !== undefined) currentActiveOrder.remaining_amount = Number(data.remaining_amount);
-            if (data.gateway_order_id) currentActiveOrder.gateway_order_id = data.gateway_order_id;
+            if (!res.ok) {
+                showThemedPopup({
+                    title: "Payment Error",
+                    message: data.error || "Unable to initialize payment.",
+                    icon: "❌"
+                });
+                return;
+            }
             currentActiveOrder.payment_method = method;
+            if (data.final_total !== undefined) {
+                currentActiveOrder.total_amount = Number(data.final_total);
+            }
+            if (data.base_amount !== undefined) {
+                currentActiveOrder.base_amount = Number(data.base_amount);
+            }
+            if (data.advance_amount !== undefined) {
+                currentActiveOrder.advance_amount = Number(data.advance_amount);
+            }
+            if (data.counter_due_amount !== undefined) {
+                currentActiveOrder.counter_due_amount = Number(data.counter_due_amount);
+            }
+            if (data.gateway_order_id) {
+                currentActiveOrder.gateway_order_id = data.gateway_order_id;
+            }
         } catch (e) {
             console.error("Payment method selection failed:", e);
+            return;
         }
 
-        // Both 'partial_counter' (20%) and 'online' (100%) now launch Razorpay immediately
+        // Both 'online' (100%) and 'counter' (20% rounded advance) verify through Razorpay first
         launchPaymentFlow(currentActiveOrder);
     }
 
@@ -935,26 +960,22 @@
         const baseAmt = (orderData.base_amount !== undefined && Number(orderData.base_amount) > 0)
             ? Number(orderData.base_amount)
             : Number(orderData.total_amount);
-
-        let exactPayable = 0;
-        let descLabel = `Token #${orderData.daily_order_number}`;
-
-        if (orderData.payment_method === 'partial_counter' || orderData.payment_method === 'counter') {
-            exactPayable = orderData.payable_now !== undefined
-                ? Number(orderData.payable_now)
-                : Number((baseAmt * 0.20).toFixed(2));
-            descLabel += ` (20% Online Advance)`;
-        } else {
-            const taxVal = Number((baseAmt * (serviceTaxPercent / 100.0)).toFixed(2));
-            exactPayable = Number((baseAmt + taxVal).toFixed(2));
-        }
+        const isPartialCounter = (orderData.payment_method === 'counter');
+        const taxVal = Number((baseAmt * (serviceTaxPercent / 100.0)).toFixed(2));
+        const payableNow = isPartialCounter
+            ? (orderData.advance_amount !== undefined && Number(orderData.advance_amount) > 0
+                ? Number(orderData.advance_amount)
+                : Math.round(baseAmt * 0.20))
+            : (baseAmt + taxVal);
 
         const options = {
             "key": RZP_KEY_ID,
-            "amount": Math.round(exactOnlineTotal * 100),
+            "amount": Math.round(payableNow * 100),
             "currency": "INR",
             "name": "Grand Palace Hotel",
-            "description": `Token #${orderData.daily_order_number}`,
+            "description": isPartialCounter
+                ? `Token #${orderData.daily_order_number} (20% Advance)`
+                : `Token #${orderData.daily_order_number}`,
             "order_id": orderData.gateway_order_id,
             "prefill": { "name": USER_NAME, "email": USER_EMAIL },
             "theme": { "color": "#10b981" },

@@ -210,7 +210,7 @@ def notify_waitlisted_users_if_free():
                 cur.execute("""
                     SELECT COUNT(*)::int AS count 
                     FROM orders 
-                    WHERE order_status IN ('accepted', 'preparing') AND payment_status = 'paid';
+                    WHERE order_status IN ('accepted', 'preparing') AND payment_status IN ('paid', 'partial');
                 """)
                 active_count = cur.fetchone()["count"]
                 if active_count < 5:
@@ -239,7 +239,7 @@ def clean_old_orders():
                         customer_alert = TRUE,
                         updated_at = NOW()
                     WHERE order_status IN ('accepted', 'preparing')
-                      AND payment_status != 'paid'
+                      AND payment_status NOT IN ('paid', 'partial')
                       AND EXTRACT(EPOCH FROM (NOW() - updated_at)) >= 1800;
                 """)
                 conn.commit()
@@ -809,14 +809,17 @@ def check_active_order():
                     "service_tax_percent": tax_rate
                 })
 
-            # In check_active_order() SQL query (around line 813):
+            cur.execute("ALTER TABLE orders ADD COLUMN IF NOT EXISTS advance_amount NUMERIC(10, 2) NOT NULL DEFAULT 0.00;")
+            cur.execute("ALTER TABLE orders ADD COLUMN IF NOT EXISTS counter_due_amount NUMERIC(10, 2) NOT NULL DEFAULT 0.00;")
+            cur.execute("ALTER TABLE orders ADD COLUMN IF NOT EXISTS counter_fee NUMERIC(10, 2) NOT NULL DEFAULT 0.00;")
             cur.execute("""
                 SELECT id, order_status, payment_status, total_amount::float, daily_order_number, 
                        gateway_order_id, cancellation_reason, customer_alert,
                        COALESCE(NULLIF(base_amount, 0), total_amount - COALESCE(tax_amount, 0), total_amount)::float AS base_amount,
                        COALESCE(tax_amount, 0)::float AS tax_amount,
-                       COALESCE(advance_paid, 0)::float AS advance_paid,
-                       COALESCE(remaining_amount, 0)::float AS remaining_amount,
+                       COALESCE(advance_amount, 0)::float AS advance_amount,
+                       COALESCE(counter_due_amount, 0)::float AS counter_due_amount,
+                       COALESCE(counter_fee, 0)::float AS counter_fee,
                        COALESCE(order_type, 'dine_in') AS order_type,
                        COALESCE(payment_method, 'unselected') AS payment_method,
                        EXTRACT(EPOCH FROM (NOW() - created_at))::int AS seconds_elapsed,
@@ -829,7 +832,7 @@ def check_active_order():
             order = cur.fetchone()
 
             if order:
-                if order["order_status"] in ['accepted', 'preparing'] and order["payment_status"] == 'pending' and order["seconds_since_update"] >= 1800:
+                if order["order_status"] in ['accepted', 'preparing'] and order["payment_status"] not in ['paid', 'partial'] and order["seconds_since_update"] >= 1800:
                     cur.execute("""
                         UPDATE orders
                         SET order_status = 'cancelled',
@@ -869,7 +872,7 @@ def check_active_order():
                     cur.execute("""
                         SELECT COUNT(*)::int AS count 
                         FROM orders 
-                        WHERE order_status IN ('accepted', 'preparing') AND payment_status IN ('paid', 'partial_paid');
+                        WHERE order_status IN ('accepted', 'preparing') AND payment_status IN ('paid', 'partial');
                     """)
                     queue_count = cur.fetchone()["count"]
 
@@ -920,8 +923,9 @@ def check_active_order():
                     "base_amount": order["base_amount"],
                     "total_amount": order["total_amount"],
                     "tax_amount": order["tax_amount"],
-                    "advance_paid": order["advance_paid"],
-                    "remaining_amount": order["remaining_amount"],
+                    "advance_amount": order["advance_amount"],
+                    "counter_due_amount": order["counter_due_amount"],
+                    "counter_fee": order["counter_fee"],
                     "service_tax_percent": tax_rate,
                     "gateway_order_id": order["gateway_order_id"],
                     "seconds_left": seconds_remaining,
@@ -1014,9 +1018,9 @@ def select_payment_method():
 
     data = request.get_json() or {}
     order_id = data.get("order_id")
-    method = str(data.get("payment_method", "partial_counter")).strip().lower()
-    if method not in ["partial_counter", "counter", "online"]:
-        method = "partial_counter"
+    method = str(data.get("payment_method", "counter")).strip().lower()
+    if method not in ["counter", "online"]:
+        method = "counter"
 
     tax_rate = float(get_setting("service_tax_percent", "5.0"))
 
@@ -1026,11 +1030,11 @@ def select_payment_method():
             cur.execute("ALTER TABLE orders ADD COLUMN IF NOT EXISTS base_amount NUMERIC(10,2) NOT NULL DEFAULT 0.00;")
             cur.execute("ALTER TABLE orders ADD COLUMN IF NOT EXISTS tax_amount NUMERIC(10,2) NOT NULL DEFAULT 0.00;")
             cur.execute("ALTER TABLE orders ADD COLUMN IF NOT EXISTS tax_rate NUMERIC(6,2) NOT NULL DEFAULT 0.00;")
-            cur.execute("ALTER TABLE orders ADD COLUMN IF NOT EXISTS advance_paid NUMERIC(10,2) NOT NULL DEFAULT 0.00;")
-            cur.execute("ALTER TABLE orders ADD COLUMN IF NOT EXISTS remaining_amount NUMERIC(10,2) NOT NULL DEFAULT 0.00;")
-
+            cur.execute("ALTER TABLE orders ADD COLUMN IF NOT EXISTS advance_amount NUMERIC(10,2) NOT NULL DEFAULT 0.00;")
+            cur.execute("ALTER TABLE orders ADD COLUMN IF NOT EXISTS counter_due_amount NUMERIC(10,2) NOT NULL DEFAULT 0.00;")
+            cur.execute("ALTER TABLE orders ADD COLUMN IF NOT EXISTS counter_fee NUMERIC(10,2) NOT NULL DEFAULT 0.00;")
             cur.execute("""
-                SELECT id, items_code, total_amount::float, 
+                SELECT id, items_code, total_amount::float, payment_status,
                        COALESCE(base_amount, 0)::float AS base_amount,
                        COALESCE(tax_amount, 0)::float AS tax_amount
                 FROM orders 
@@ -1040,6 +1044,9 @@ def select_payment_method():
 
             if not order:
                 return jsonify({"error": "Order not found"}), 404
+
+            if order["payment_status"] in ("paid", "partial"):
+                return jsonify({"error": "Payment already initiated or completed for this order."}), 400
 
             parsed = parse_cart_code(order["items_code"])
             item_ids = list(parsed.keys())
@@ -1060,16 +1067,19 @@ def select_payment_method():
             if method == "online":
                 tax_amount = round(base_amount * (tax_rate / 100.0), 2)
                 final_total = round(base_amount + tax_amount, 2)
-                payable_now = final_total
-                remaining_amt = 0.0
-                real_gw_id = create_razorpay_order(payable_now, order_id)
+                advance_amount = final_total
+                counter_due_amount = 0.0
+                counter_fee = 0.0
+                real_gw_id = create_razorpay_order(final_total, order_id)
             else:
-                # 20% Online Advance + 80% Counter Balance
-                tax_amount = 0.0
-                final_total = base_amount
-                payable_now = round(base_amount * 0.20, 2)
-                remaining_amt = round(base_amount - payable_now, 2)
-                real_gw_id = create_razorpay_order(payable_now, order_id)
+                # 20% rounded advance online + 80% rounded + Rs.5 extra charge payable at counter
+                advance_amount = float(round(base_amount * 0.20))
+                remaining_80 = float(round(base_amount * 0.80))
+                counter_fee = 5.0
+                counter_due_amount = round(remaining_80 + counter_fee, 2)
+                tax_amount = counter_fee
+                final_total = round(advance_amount + counter_due_amount, 2)
+                real_gw_id = create_razorpay_order(advance_amount, order_id)
 
             cur.execute("""
                 UPDATE orders
@@ -1078,11 +1088,18 @@ def select_payment_method():
                     total_amount = %s,
                     tax_amount = %s,
                     tax_rate = %s,
-                    remaining_amount = %s,
+                    advance_amount = %s,
+                    counter_due_amount = %s,
+                    counter_fee = %s,
                     gateway_order_id = %s,
                     updated_at = NOW()
                 WHERE id = %s;
-            """, (method, base_amount, final_total, tax_amount, tax_rate if method == "online" else 0.0, remaining_amt, real_gw_id, order_id))
+            """, (
+                method, base_amount, final_total, tax_amount,
+                tax_rate if method == "online" else 0.0,
+                advance_amount, counter_due_amount, counter_fee,
+                real_gw_id, order_id
+            ))
             conn.commit()
 
     return jsonify({
@@ -1091,9 +1108,10 @@ def select_payment_method():
         "base_amount": base_amount,
         "tax_rate": tax_rate if method == "online" else 0.0,
         "tax_amount": tax_amount,
+        "advance_amount": advance_amount,
+        "counter_due_amount": counter_due_amount,
+        "counter_fee": counter_fee,
         "final_total": final_total,
-        "payable_now": payable_now,
-        "remaining_amount": remaining_amt,
         "gateway_order_id": real_gw_id
     })
 
@@ -1141,9 +1159,13 @@ def verify_razorpay_payment():
     order_record = None
     with get_db() as conn:
         with conn.cursor() as cur:
-            # Inside verify_razorpay_payment() (replace lines 1128-1166):
+            cur.execute("ALTER TABLE orders ADD COLUMN IF NOT EXISTS advance_amount NUMERIC(10,2) NOT NULL DEFAULT 0.00;")
+            cur.execute("ALTER TABLE orders ADD COLUMN IF NOT EXISTS counter_due_amount NUMERIC(10,2) NOT NULL DEFAULT 0.00;")
             cur.execute("""
-                SELECT id, daily_order_number, payment_status, payment_method, total_amount::float, user_email 
+                SELECT id, daily_order_number, payment_status, user_email,
+                       COALESCE(payment_method, 'online') AS payment_method,
+                       COALESCE(advance_amount, 0)::float AS advance_amount,
+                       COALESCE(counter_due_amount, 0)::float AS counter_due_amount
                 FROM orders 
                 WHERE gateway_order_id = %s;
             """, (rzp_order_id,))
@@ -1151,9 +1173,12 @@ def verify_razorpay_payment():
 
             if not existing:
                 cur.execute("""
-                    SELECT id, daily_order_number, payment_status, payment_method, total_amount::float, user_email 
+                    SELECT id, daily_order_number, payment_status, user_email,
+                           COALESCE(payment_method, 'online') AS payment_method,
+                           COALESCE(advance_amount, 0)::float AS advance_amount,
+                           COALESCE(counter_due_amount, 0)::float AS counter_due_amount
                     FROM orders 
-                    WHERE user_email = %s AND payment_status = 'pending' AND order_status IN ('placed', 'accepted', 'preparing')
+                    WHERE user_email = %s AND payment_status NOT IN ('paid', 'partial') AND order_status IN ('placed', 'accepted', 'preparing')
                     ORDER BY created_at DESC LIMIT 1;
                 """, (user_email,))
                 existing = cur.fetchone()
@@ -1164,28 +1189,24 @@ def verify_razorpay_payment():
             if existing["user_email"] != user_email:
                 return jsonify({"success": False, "error": "Unauthorized order access"}), 403
 
-            if existing["payment_status"] in ('paid', 'partial_paid'):
-                return jsonify({"success": True, "message": "Order payment already recorded."})
+            if existing["payment_status"] in ('paid', 'partial'):
+                return jsonify({"success": True, "message": "Order payment already verified."})
 
-            is_partial = existing.get("payment_method") in ("partial_counter", "counter")
-            new_pay_status = "partial_paid" if is_partial else "paid"
-            total_amt = float(existing["total_amount"])
-            paid_now = round(total_amt * 0.20, 2) if is_partial else total_amt
-            rem_amt = round(total_amt - paid_now, 2) if is_partial else 0.0
+            is_partial_counter = (existing.get("payment_method") == "counter")
+            next_pay_status = "partial" if is_partial_counter else "paid"
+            paid_now = existing["advance_amount"] if is_partial_counter else 0.0
 
             cur.execute("""
                 UPDATE orders
                 SET payment_status = %s,
                     payment_id = %s,
                     gateway_order_id = %s,
-                    advance_paid = %s,
-                    total_paid = %s,
-                    remaining_amount = %s,
+                    total_paid = CASE WHEN %s = 'partial' THEN %s ELSE total_amount::float END,
                     customer_alert = TRUE,
                     updated_at = NOW()
-                WHERE id = %s AND payment_status = 'pending'
-                RETURNING id, daily_order_number, user_email;
-            """, (new_pay_status, rzp_payment_id, rzp_order_id, paid_now, paid_now, rem_amt, existing["id"]))
+                WHERE id = %s AND payment_status NOT IN ('paid', 'partial')
+                RETURNING id, daily_order_number, user_email, payment_status, counter_due_amount::float;
+            """, (next_pay_status, rzp_payment_id, rzp_order_id, next_pay_status, paid_now, existing["id"]))
             order_record = cur.fetchone()
 
             cur.execute("UPDATE carts SET cart_code = '', total_price = 0 WHERE user_email = %s;", (user_email,))
@@ -1197,9 +1218,16 @@ def verify_razorpay_payment():
     target_email = order_record["user_email"]
     order_id = order_record["id"]
 
-    set_order_update(order_id, "paid", "Payment Verified!", f"Payment confirmed for Token #{order_record['daily_order_number']}.")
-    notify("customer", "Payment confirmed", f"Your order #{order_id} payment was confirmed.", "/cart", target_email, tag=f"customer-payment-{order_id}")
-    notify("chef", "New cooking order", f"Order #{order_id} has been paid and is ready for the kitchen queue.", "/chef", tag=f"chef-order-{order_id}")
+    if order_record["payment_status"] == "partial":
+        due_amt = order_record["counter_due_amount"]
+        set_order_update(order_id, "partial", "20% Advance Verified!", f"Advance verified for Token #{order_record['daily_order_number']}. Pay remaining ₹{due_amt:.2f} at counter.")
+        notify("customer", "20% Advance Verified", f"Token #{order_record['daily_order_number']} confirmed & sent to kitchen! Pay remaining ₹{due_amt:.2f} at counter.", "/menu", target_email, tag=f"customer-payment-{order_id}")
+        notify("reception", "Counter Balance Pending", f"Token #{order_record['daily_order_number']} paid 20% advance. Collect ₹{due_amt:.2f} at counter.", "/admin", tag=f"reception-counter-{order_id}")
+        notify("chef", "New cooking order", f"Token #{order_record['daily_order_number']} (20% Advance Paid) is ready for the kitchen queue.", "/chef", tag=f"chef-order-{order_id}")
+    else:
+        set_order_update(order_id, "paid", "Payment Verified!", f"Payment confirmed for Token #{order_record['daily_order_number']}.")
+        notify("customer", "Payment confirmed", f"Your order #{order_id} payment was confirmed.", "/menu", target_email, tag=f"customer-payment-{order_id}")
+        notify("chef", "New cooking order", f"Order #{order_id} has been paid and is ready for the kitchen queue.", "/chef", tag=f"chef-order-{order_id}")
 
     return jsonify({"success": True})
 
@@ -1229,14 +1257,12 @@ def razorpay_webhook():
                 with conn.cursor() as cur:
                     cur.execute("""
                         UPDATE orders
-                        SET payment_status = CASE WHEN payment_method IN ('partial_counter', 'counter') THEN 'partial_paid' ELSE 'paid' END,
-                            advance_paid = CASE WHEN payment_method IN ('partial_counter', 'counter') THEN ROUND(total_amount * 0.20, 2) ELSE total_amount END,
-                            total_paid = CASE WHEN payment_method IN ('partial_counter', 'counter') THEN ROUND(total_amount * 0.20, 2) ELSE total_amount END,
-                            remaining_amount = CASE WHEN payment_method IN ('partial_counter', 'counter') THEN ROUND(total_amount - ROUND(total_amount * 0.20, 2), 2) ELSE 0.00 END,
+                        SET payment_status = CASE WHEN payment_method = 'counter' THEN 'partial' ELSE 'paid' END,
                             payment_id = %s,
+                            total_paid = CASE WHEN payment_method = 'counter' THEN COALESCE(advance_amount, 0)::float ELSE total_amount::float END,
                             customer_alert = TRUE,
                             updated_at = NOW()
-                        WHERE gateway_order_id = %s AND payment_status = 'pending'
+                        WHERE gateway_order_id = %s AND payment_status NOT IN ('paid', 'partial')
                         RETURNING id, user_email;
                     """, (rzp_payment_id, rzp_order_id))
                     row = cur.fetchone()
@@ -1260,7 +1286,7 @@ def timeout_cancel_order():
             cur.execute("""
                 SELECT COUNT(*)::int AS count 
                 FROM orders 
-                WHERE order_status IN ('accepted', 'preparing') AND payment_status = 'paid';
+                WHERE order_status IN ('accepted', 'preparing') AND payment_status IN ('paid', 'partial');
             """)
             queue_count = cur.fetchone()["count"]
 
@@ -1301,44 +1327,52 @@ def complete_counter_payment():
 
     with get_db() as conn:
         with conn.cursor() as cur:
-            cur.execute("SELECT user_email FROM orders WHERE id = %s;", (order_id,))
+            cur.execute("SELECT user_email, order_status, payment_status, daily_order_number FROM orders WHERE id = %s;", (order_id,))
             row = cur.fetchone()
             user_email = row["user_email"] if row else None
+            was_partial = (row["payment_status"] == "partial") if row else False
+            cur_order_status = row["order_status"] if row else "accepted"
+            token_num = row["daily_order_number"] if row else order_id
 
             cur.execute("""
-             UPDATE orders
-             SET payment_status = 'paid',
-                 payment_method = 'partial_counter',
-                 total_paid = total_amount,
-                 remaining_amount = 0.00,
-                 payment_id = COALESCE(payment_id, '') || ' + ' || %s,
-                 customer_alert = TRUE,
-                 updated_at = NOW()
-             WHERE id = %s;
-         """, (f"cash_bal_{os.urandom(4).hex()}", order_id))
+                UPDATE orders
+                SET payment_status = 'paid',
+                    payment_method = 'counter',
+                    counter_due_amount = 0.00,
+                    total_paid = total_amount::float,
+                    payment_id = CASE
+                        WHEN payment_id IS NOT NULL AND payment_id <> '' THEN payment_id || ' + ' || %s
+                        ELSE %s
+                    END,
+                    customer_alert = TRUE,
+                    updated_at = NOW()
+                WHERE id = %s;
+            """, (f"cash_counter_{os.urandom(4).hex()}", f"cash_counter_{os.urandom(4).hex()}", order_id))
 
             if user_email:
                 cur.execute("UPDATE carts SET cart_code = '', total_price = 0 WHERE user_email = %s;", (user_email,))
             conn.commit()
 
-    set_order_update(order_id, "paid", "Payment Received!", f"Counter cash payment recorded for order #{order_id}.")
+    set_order_update(order_id, "paid", "Full Payment Completed!", f"Remaining counter balance received for Token #{token_num}.")
 
     if user_email:
+        ready_note = " Your food is already prepared and ready for pickup!" if cur_order_status == "prepared" else ""
         notify(
             "customer",
-            "Payment received",
-            f"Counter payment received for order #{order_id}.",
-            "/cart",
+            "Full Payment Completed",
+            f"Counter balance received for Token #{token_num}.{ready_note}",
+            "/menu",
             user_email,
             tag=f"customer-payment-{order_id}"
         )
-    notify(
-        "chef",
-        "New cooking order",
-        f"Order #{order_id} has been paid and is ready for the kitchen queue.",
-        "/chef",
-        tag=f"chef-order-{order_id}"
-    )
+    if not was_partial:
+        notify(
+            "chef",
+            "New cooking order",
+            f"Token #{token_num} has been paid and is ready for the kitchen queue.",
+            "/chef",
+            tag=f"chef-order-{order_id}"
+        )
     return jsonify({"success": True})
 
 @app.route("/api/order/ack-alert", methods=["POST"])
@@ -1456,25 +1490,31 @@ def admin_get_orders():
         with conn.cursor() as cur:
             cur.execute("ALTER TABLE orders ADD COLUMN IF NOT EXISTS order_type VARCHAR(20) DEFAULT 'dine_in';")
             cur.execute("ALTER TABLE orders ADD COLUMN IF NOT EXISTS payment_method VARCHAR(30) DEFAULT 'unselected';")
+            cur.execute("ALTER TABLE orders ADD COLUMN IF NOT EXISTS base_amount NUMERIC(10,2) NOT NULL DEFAULT 0.00;")
+            cur.execute("ALTER TABLE orders ADD COLUMN IF NOT EXISTS advance_amount NUMERIC(10,2) NOT NULL DEFAULT 0.00;")
+            cur.execute("ALTER TABLE orders ADD COLUMN IF NOT EXISTS counter_due_amount NUMERIC(10,2) NOT NULL DEFAULT 0.00;")
+            cur.execute("ALTER TABLE orders ADD COLUMN IF NOT EXISTS counter_fee NUMERIC(10,2) NOT NULL DEFAULT 0.00;")
             cur.execute("SELECT id, item_name, price::float, photo_url FROM menu_items;")
             menu_map = {row["id"]: row for row in cur.fetchall()}
 
             cur.execute("""
-             SELECT o.id, o.user_email, COALESCE(u.username, 'Customer') AS username,
-                    o.items_code, o.total_amount::float, o.payment_status,
-                    COALESCE(o.advance_paid, 0)::float AS advance_paid,
-                    COALESCE(o.remaining_amount, 0)::float AS remaining_amount,
-                    o.order_status, o.daily_order_number,
-                    to_char(o.created_at AT TIME ZONE 'Asia/Kolkata', 'DD Mon YYYY') AS order_date,
-                    to_char(o.created_at AT TIME ZONE 'Asia/Kolkata', 'HH12:MI AM') AS order_time,
-                    COALESCE(o.order_type, 'dine_in') AS order_type,
-                    COALESCE(o.payment_method, 'unselected') AS payment_method,
-                    EXTRACT(EPOCH FROM (NOW() - o.created_at))::int AS seconds_elapsed
-             FROM orders o
-             LEFT JOIN users u ON o.user_email = u.email
-             WHERE o.order_status NOT IN ('delivered', 'cancelled')
-             ORDER BY o.created_at ASC;
-         """)
+                SELECT o.id, o.user_email, COALESCE(u.username, 'Customer') AS username,
+                       o.items_code, o.total_amount::float, o.payment_status,
+                       o.order_status, o.daily_order_number,
+                       COALESCE(o.base_amount, o.total_amount)::float AS base_amount,
+                       COALESCE(o.advance_amount, 0)::float AS advance_amount,
+                       COALESCE(o.counter_due_amount, 0)::float AS counter_due_amount,
+                       COALESCE(o.counter_fee, 0)::float AS counter_fee,
+                       to_char(o.created_at AT TIME ZONE 'Asia/Kolkata', 'DD Mon YYYY') AS order_date,
+                       to_char(o.created_at AT TIME ZONE 'Asia/Kolkata', 'HH12:MI AM') AS order_time,
+                       COALESCE(o.order_type, 'dine_in') AS order_type,
+                       COALESCE(o.payment_method, 'unselected') AS payment_method,
+                       EXTRACT(EPOCH FROM (NOW() - o.created_at))::int AS seconds_elapsed
+                FROM orders o
+                LEFT JOIN users u ON o.user_email = u.email
+                WHERE o.order_status NOT IN ('delivered', 'cancelled')
+                ORDER BY o.created_at ASC;
+            """)
             orders_rows = cur.fetchall()
 
     new_orders = []
@@ -1497,11 +1537,11 @@ def admin_get_orders():
             "daily_order_number": o["daily_order_number"],
             "username": o["username"],
             "user_email": o["user_email"],
+            "base_amount": o["base_amount"],
             "total_amount": o["total_amount"],
-            "advance_paid": o["advance_paid"],
-            "remaining_amount": o["remaining_amount"] if o["remaining_amount"] > 0 else (
-                round(o["total_amount"] * 0.80, 2) if o["payment_status"] == "partial_paid" else o["total_amount"]
-            ),
+            "advance_amount": o["advance_amount"],
+            "counter_due_amount": o["counter_due_amount"],
+            "counter_fee": o["counter_fee"],
             "payment_status": o["payment_status"],
             "order_status": o["order_status"],
             "order_type": o.get("order_type", "dine_in"),
@@ -1516,7 +1556,7 @@ def admin_get_orders():
             new_orders.append(order_dict)
         else:
             active_orders.append(order_dict)
-            if o.get("payment_method") in ("counter", "partial_counter") and o["payment_status"] != "paid":
+            if o.get("payment_method") == "counter" and o["payment_status"] == "partial":
                 counter_bills.append(order_dict)
 
     return jsonify({
@@ -1552,7 +1592,7 @@ def admin_cooking_orders():
                 FROM orders o
                 LEFT JOIN users u ON o.user_email = u.email
                 WHERE o.order_status IN ('accepted', 'preparing')
-                  AND o.payment_status IN ('paid', 'partial_paid')
+                  AND o.payment_status IN ('paid', 'partial')
                 ORDER BY o.created_at ASC;
             """)
             rows = cur.fetchall()
@@ -1601,14 +1641,22 @@ def admin_statistics():
             with conn.cursor() as cur:
                 cur.execute("ALTER TABLE orders ADD COLUMN IF NOT EXISTS tax_amount NUMERIC(10,2) NOT NULL DEFAULT 0.00;")
                 cur.execute("ALTER TABLE orders ADD COLUMN IF NOT EXISTS tax_rate NUMERIC(6,2) NOT NULL DEFAULT 0.00;")
+                cur.execute("ALTER TABLE orders ADD COLUMN IF NOT EXISTS advance_amount NUMERIC(10,2) NOT NULL DEFAULT 0.00;")
                 cur.execute("""
                     SELECT
                         COUNT(*) FILTER (WHERE order_status <> 'cancelled')::int AS orders,
-                        COALESCE(SUM(total_amount) FILTER (
-                            WHERE payment_status = 'paid' AND payment_method = 'counter'
+                        COALESCE(SUM(
+                            CASE
+                                WHEN payment_status = 'paid' AND payment_method = 'counter' THEN GREATEST(total_amount - COALESCE(advance_amount, 0), 0)
+                                ELSE 0
+                            END
                         ), 0)::float AS cash_received,
-                        COALESCE(SUM(total_amount) FILTER (
-                            WHERE payment_status = 'paid' AND payment_method = 'online'
+                        COALESCE(SUM(
+                            CASE
+                                WHEN payment_status = 'paid' AND payment_method = 'online' THEN total_amount
+                                WHEN payment_status IN ('paid', 'partial') AND payment_method = 'counter' THEN COALESCE(advance_amount, 0)
+                                ELSE 0
+                            END
                         ), 0)::float AS online_received,
                         COALESCE(SUM(tax_amount) FILTER (WHERE payment_status = 'paid'), 0)::float AS tax_collected
                     FROM orders
@@ -1634,13 +1682,20 @@ def admin_statistics():
                 cur.execute("""
                     SELECT d.day::date AS period,
                            COUNT(o.id) FILTER (WHERE o.order_status <> 'cancelled')::int AS orders,
-                           COALESCE(SUM(o.total_amount) FILTER (
-                               WHERE o.payment_status = 'paid' AND o.payment_method = 'counter'
+                           COALESCE(SUM(
+                               CASE
+                                   WHEN o.payment_status = 'paid' AND o.payment_method = 'counter' THEN GREATEST(o.total_amount - COALESCE(o.advance_amount, 0), 0)
+                                   ELSE 0
+                               END
                            ), 0)::float AS cash_received,
-                           COALESCE(SUM(o.total_amount) FILTER (
-                               WHERE o.payment_status = 'paid' AND o.payment_method = 'online'
+                           COALESCE(SUM(
+                               CASE
+                                   WHEN o.payment_status = 'paid' AND o.payment_method = 'online' THEN o.total_amount
+                                   WHEN o.payment_status IN ('paid', 'partial') AND o.payment_method = 'counter' THEN COALESCE(o.advance_amount, 0)
+                                   ELSE 0
+                               END
                            ), 0)::float AS online_received,
-                           COALESCE(SUM(o.tax_amount) FILTER (WHERE payment_status = 'paid'), 0)::float AS tax_collected
+                           COALESCE(SUM(o.tax_amount) FILTER (WHERE o.payment_status = 'paid'), 0)::float AS tax_collected
                     FROM generate_series((NOW() AT TIME ZONE 'Asia/Kolkata')::date - INTERVAL '29 days',
                                          (NOW() AT TIME ZONE 'Asia/Kolkata')::date, INTERVAL '1 day') AS d(day)
                     LEFT JOIN orders o ON (o.created_at AT TIME ZONE 'Asia/Kolkata')::date = d.day::date
@@ -1652,13 +1707,20 @@ def admin_statistics():
                 cur.execute("""
                     SELECT m.month_start::date AS period,
                            COUNT(o.id) FILTER (WHERE o.order_status <> 'cancelled')::int AS orders,
-                           COALESCE(SUM(o.total_amount) FILTER (
-                               WHERE o.payment_status = 'paid' AND o.payment_method = 'counter'
+                           COALESCE(SUM(
+                               CASE
+                                   WHEN o.payment_status = 'paid' AND o.payment_method = 'counter' THEN GREATEST(o.total_amount - COALESCE(o.advance_amount, 0), 0)
+                                   ELSE 0
+                               END
                            ), 0)::float AS cash_received,
-                           COALESCE(SUM(o.total_amount) FILTER (
-                               WHERE o.payment_status = 'paid' AND o.payment_method = 'online'
+                           COALESCE(SUM(
+                               CASE
+                                   WHEN o.payment_status = 'paid' AND o.payment_method = 'online' THEN o.total_amount
+                                   WHEN o.payment_status IN ('paid', 'partial') AND o.payment_method = 'counter' THEN COALESCE(o.advance_amount, 0)
+                                   ELSE 0
+                               END
                            ), 0)::float AS online_received,
-                           COALESCE(SUM(o.tax_amount) FILTER (WHERE payment_status = 'paid'), 0)::float AS tax_collected
+                           COALESCE(SUM(o.tax_amount) FILTER (WHERE o.payment_status = 'paid'), 0)::float AS tax_collected
                     FROM generate_series(
                         date_trunc('month', (NOW() AT TIME ZONE 'Asia/Kolkata')::date) - INTERVAL '5 months',
                         date_trunc('month', (NOW() AT TIME ZONE 'Asia/Kolkata')::date),
@@ -1733,8 +1795,11 @@ def admin_update_order_status():
 
     with get_db() as conn:
         with conn.cursor() as cur:
-            cur.execute("SELECT user_email, daily_order_number FROM orders WHERE id = %s;", (order_id,))
+            cur.execute("ALTER TABLE orders ADD COLUMN IF NOT EXISTS counter_due_amount NUMERIC(10,2) NOT NULL DEFAULT 0.00;")
+            cur.execute("SELECT user_email, daily_order_number, payment_status, COALESCE(counter_due_amount, 0)::float AS counter_due_amount FROM orders WHERE id = %s;", (order_id,))
             order_row = cur.fetchone()
+            if new_status == "delivered" and order_row and order_row["payment_status"] != "paid":
+                return jsonify({"error": "Cannot mark delivered until full payment is completed at the counter."}), 400
             cur.execute("""
                 UPDATE orders 
                 SET order_status = %s, 
@@ -1747,10 +1812,17 @@ def admin_update_order_status():
 
     if order_row:
         token = order_row["daily_order_number"]
+        is_partial = (order_row["payment_status"] == "partial")
+        due_amt = order_row["counter_due_amount"]
+        prepared_msg = (
+            ("Food Prepared — Pay Balance!", f"Token #{token} is prepared! Pay remaining ₹{due_amt:.2f} at counter for delivery.")
+            if is_partial else
+            ("Food Ready!", f"Token #{token} is prepared and packed!")
+        )
         status_messages = {
             "accepted": ("Order Accepted!", f"Token #{token} has been accepted by the kitchen."),
             "preparing": ("Food Preparing!", f"Chef is now cooking your Token #{token}."),
-            "prepared": ("Food Ready!", f"Token #{token} is prepared and packed!"),
+            "prepared": prepared_msg,
             "delivered": ("Order Delivered!", f"Token #{token} completed. Enjoy your meal!"),
             "cancelled": ("Order Cancelled", f"Token #{token} was cancelled.")
         }
@@ -1875,12 +1947,16 @@ def get_user_orders():
         with conn.cursor() as cur:
             cur.execute("ALTER TABLE orders ADD COLUMN IF NOT EXISTS order_type VARCHAR(20) DEFAULT 'dine_in';")
             cur.execute("ALTER TABLE orders ADD COLUMN IF NOT EXISTS payment_method VARCHAR(30) DEFAULT 'unselected';")
+            cur.execute("ALTER TABLE orders ADD COLUMN IF NOT EXISTS advance_amount NUMERIC(10,2) NOT NULL DEFAULT 0.00;")
+            cur.execute("ALTER TABLE orders ADD COLUMN IF NOT EXISTS counter_due_amount NUMERIC(10,2) NOT NULL DEFAULT 0.00;")
             cur.execute("SELECT id, item_name FROM menu_items;")
             items_map = {row["id"]: row["item_name"] for row in cur.fetchall()}
 
             cur.execute("""
                 SELECT id, items_code, total_amount::float, payment_status, order_status, 
                        cancellation_reason, daily_order_number,
+                       COALESCE(advance_amount, 0)::float AS advance_amount,
+                       COALESCE(counter_due_amount, 0)::float AS counter_due_amount,
                        to_char(created_at AT TIME ZONE 'Asia/Kolkata', 'DD Mon YYYY') AS order_date,
                        to_char(created_at AT TIME ZONE 'Asia/Kolkata', 'HH12:MI AM') AS order_time,
                        COALESCE(order_type, 'dine_in') AS order_type,
@@ -1902,6 +1978,8 @@ def get_user_orders():
             "time": order["order_time"] or "N/A",
             "items": item_summaries,
             "total_amount": order["total_amount"],
+            "advance_amount": order["advance_amount"],
+            "counter_due_amount": order["counter_due_amount"],
             "order_status": order["order_status"],
             "order_type": order.get("order_type", "dine_in"),
             "payment_method": order.get("payment_method", "unselected"),
