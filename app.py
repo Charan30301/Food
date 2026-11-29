@@ -1733,29 +1733,41 @@ def _check_master_password(password):
     return False
 
 
+def _get_all_restaurants_for_login():
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT id, name, code, COALESCE(photo_url, '') AS photo_url, is_active
+                FROM restaurants
+                ORDER BY id ASC;
+            """)
+            return cur.fetchall()
+
+
 @app.route("/admin")
 def admin_page():
-    if not session.get("is_master_admin") or not session.get("admin_restaurant_id"):
-        return render_template("admin_login.html")
+    if not session.get("is_admin") or not session.get("admin_restaurant_id"):
+        return render_template("admin_login.html", restaurants=_get_all_restaurants_for_login())
     with get_db() as conn:
         with conn.cursor() as cur:
             rest = get_restaurant_by_id(cur, session["admin_restaurant_id"])
             if not rest:
                 session.pop("admin_restaurant_id", None)
-                return render_template("admin_login.html")
+                session.pop("is_admin", None)
+                return render_template("admin_login.html", restaurants=_get_all_restaurants_for_login())
     return render_template("admin_dashboard.html", restaurant=rest)
 
 
 @app.route("/super-admin")
 def super_admin_page():
     if not session.get("is_master_admin"):
-        return redirect(url_for("admin_page"))
+        return render_template("super_admin_login.html")
     return render_template("super_admin.html")
 
 
 @app.route("/admin/statistics")
 def admin_statistics_page():
-    if not session.get("is_master_admin") or not session.get("admin_restaurant_id"):
+    if not session.get("is_admin") or not session.get("admin_restaurant_id"):
         return redirect(url_for("admin_page"))
     with get_db() as conn:
         with conn.cursor() as cur:
@@ -1765,7 +1777,7 @@ def admin_statistics_page():
 
 @app.route("/admin/cooking")
 def admin_cooking_page():
-    if not session.get("is_master_admin") or not session.get("admin_restaurant_id"):
+    if not session.get("is_admin") or not session.get("admin_restaurant_id"):
         return redirect(url_for("admin_page"))
     with get_db() as conn:
         with conn.cursor() as cur:
@@ -1775,7 +1787,7 @@ def admin_cooking_page():
 
 @app.route("/admin/cooking-waiting")
 def admin_cooking_waiting_page():
-    if not session.get("is_master_admin") or not session.get("admin_restaurant_id"):
+    if not session.get("is_admin") or not session.get("admin_restaurant_id"):
         return redirect(url_for("admin_page"))
     with get_db() as conn:
         with conn.cursor() as cur:
@@ -1785,21 +1797,22 @@ def admin_cooking_waiting_page():
 
 @app.route("/chef")
 def chef_page():
-    if not session.get("is_master_admin") or not session.get("admin_restaurant_id"):
-        return render_template("chef_login.html")
+    if not session.get("is_admin") or not session.get("admin_restaurant_id"):
+        return render_template("chef_login.html", restaurants=_get_all_restaurants_for_login())
     with get_db() as conn:
         with conn.cursor() as cur:
             rest = get_restaurant_by_id(cur, session["admin_restaurant_id"])
             if not rest:
                 session.pop("admin_restaurant_id", None)
-                return render_template("chef_login.html")
+                session.pop("is_admin", None)
+                return render_template("chef_login.html", restaurants=_get_all_restaurants_for_login())
     return render_template("cooking_orders.html", pwa_role="chef", restaurant=rest)
 
 
 @app.route("/chef/waiting")
 def chef_waiting_page():
-    if not session.get("is_master_admin") or not session.get("admin_restaurant_id"):
-        return render_template("chef_login.html")
+    if not session.get("is_admin") or not session.get("admin_restaurant_id"):
+        return render_template("chef_login.html", restaurants=_get_all_restaurants_for_login())
     with get_db() as conn:
         with conn.cursor() as cur:
             rest = get_restaurant_by_id(cur, session["admin_restaurant_id"])
@@ -1808,7 +1821,7 @@ def chef_waiting_page():
 
 @app.route("/admin/menu")
 def admin_menu_management_page():
-    if not session.get("is_master_admin") or not session.get("admin_restaurant_id"):
+    if not session.get("is_admin") or not session.get("admin_restaurant_id"):
         return redirect(url_for("admin_page"))
     with get_db() as conn:
         with conn.cursor() as cur:
@@ -1816,7 +1829,7 @@ def admin_menu_management_page():
     return render_template("admin_menu_edit.html", restaurant=rest)
 
 
-# Step 1 of Admin/Chef Login: Master Admin Password
+# Super-Admin Master Password Verification (only asked when opening /super-admin)
 @app.route("/api/admin/login", methods=["POST"])
 def admin_login():
     data = request.get_json() or {}
@@ -1826,27 +1839,12 @@ def admin_login():
         return jsonify({"error": "Incorrect master admin password"}), 401
 
     session["is_master_admin"] = True
-    session.pop("admin_restaurant_id", None)
-    session.pop("is_admin", None)
-
-    with get_db() as conn:
-        with conn.cursor() as cur:
-            cur.execute("""
-                SELECT id, name, code, COALESCE(photo_url, '') AS photo_url, is_active
-                FROM restaurants
-                ORDER BY id ASC;
-            """)
-            restaurants = cur.fetchall()
-
-    return jsonify({"success": True, "step": "select_restaurant", "restaurants": restaurants})
+    return jsonify({"success": True, "restaurants": _get_all_restaurants_for_login()})
 
 
-# Step 2 of Admin/Chef Login: Select Restaurant & Verify Restaurant Password
+# Direct Restaurant Login for Reception & Chef (Single-Step: Select Restaurant + Restaurant Password)
 @app.route("/api/admin/login-restaurant", methods=["POST"])
 def admin_login_restaurant():
-    if not session.get("is_master_admin"):
-        return jsonify({"error": "Master admin authentication required first"}), 401
-
     data = request.get_json() or {}
     restaurant_id = data.get("restaurant_id")
     rest_password = data.get("password", "").strip()
@@ -1874,8 +1872,6 @@ def admin_login_restaurant():
 
 @app.route("/api/admin/switch-restaurant", methods=["POST"])
 def admin_switch_restaurant():
-    if not session.get("is_master_admin"):
-        return jsonify({"error": "Unauthorized"}), 401
     session.pop("admin_restaurant_id", None)
     session.pop("is_admin", None)
     return jsonify({"success": True})
@@ -1893,7 +1889,7 @@ def admin_logout():
 
 @app.route("/api/admin/change-password", methods=["POST"])
 def admin_change_password():
-    if not session.get("is_master_admin") or not session.get("admin_restaurant_id"):
+    if not session.get("is_admin") or not session.get("admin_restaurant_id"):
         return jsonify({"error": "Unauthorized"}), 401
 
     data = request.get_json() or {}
@@ -2112,7 +2108,7 @@ def admin_service_tax_setting():
 # Restaurant-Scoped Admin & Kitchen Operations
 # ==========================================
 def _require_restaurant_admin():
-    if not session.get("is_master_admin") or not session.get("admin_restaurant_id"):
+    if not session.get("is_admin") or not session.get("admin_restaurant_id"):
         return None
     return int(session["admin_restaurant_id"])
 
@@ -2780,7 +2776,7 @@ def admin_delete_menu_item():
 
 @app.route("/api/admin/photos", methods=["GET"])
 def admin_get_photos():
-    if not session.get("is_master_admin"):
+    if not session.get("is_admin") and not session.get("is_master_admin"):
         return jsonify({"error": "Unauthorized"}), 401
 
     photos = []
@@ -2796,7 +2792,7 @@ def admin_get_photos():
 
 @app.route("/api/admin/photos/delete", methods=["POST"])
 def admin_delete_photo():
-    if not session.get("is_master_admin"):
+    if not session.get("is_admin") and not session.get("is_master_admin"):
         return jsonify({"error": "Unauthorized"}), 401
 
     fname = secure_filename(request.get_json().get("filename", ""))

@@ -619,7 +619,8 @@
     <header>
         <div class="header-title">
             <span>🛡️</span>
-            <span>Kitchen Portal</span>
+            <span>{{ restaurant.name if restaurant else 'Kitchen Portal' }}</span>
+            {% if restaurant %}<span style="background:#302a20; color:#f7e7b4; font-size:0.68rem; padding:2px 7px; border-radius:999px;">#{{ restaurant.code }}</span>{% endif %}
         </div>
 
         <div class="header-actions">
@@ -637,7 +638,7 @@
                 <button class="dropdown-item" onclick="window.location.href='/admin/menu'"><span>📋 Edit Menu & Add Food</span></button>
                 <button class="dropdown-item" onclick="openPhotosModal()"><span>🖼️ Uploaded Photos</span></button>
                 <button class="dropdown-item" onclick="openCategoriesModal()"><span>🏷️ Category List</span></button>
-                <button class="dropdown-item" onclick="openTaxModal()"><span>💰 Digital Service Tax</span></button>
+                <button class="dropdown-item" onclick="switchRestaurant()"><span>🔄 Switch Restaurant</span></button>
                 <button class="dropdown-item" onclick="toggleSoundSetting()">
                     <span>🔔 Alert Chime</span>
                     <strong id="soundStatusBadge" style="color:var(--success);">ON</strong>
@@ -794,27 +795,7 @@
         </div>
     </div>
 
-    <div class="modal-overlay" id="taxModal">
-        <div class="modal-box" style="max-width: 400px;">
-            <div class="modal-header-row">
-                <h3>Digital Service Tax</h3>
-                <button class="modal-close-icon" onclick="closeTaxModal()">&times;</button>
-            </div>
-            <p style="font-size:0.82rem; color:var(--text-muted); margin-bottom:0.75rem;">
-                Percentage added to PhonePe / Online Gateway orders only. Counter cash orders are exempt.
-            </p>
-            <form onsubmit="handleSaveTax(event)">
-                <div style="margin-bottom:10px;">
-                    <label style="display:block; font-size:0.78rem; font-weight:700; color:var(--text-muted); margin-bottom:3px;">Online Gateway Tax Rate (%)</label>
-                    <input type="number" step="0.1" min="0" max="50" id="taxRateInput" style="width:100%; padding:8px 10px; background:#fffaf0; border:1px solid var(--card-border); border-radius:8px; font-size:0.9rem; outline:none;" required placeholder="5.0" />
-                </div>
-                <div class="modal-buttons">
-                    <button type="button" class="btn-secondary" onclick="closeTaxModal()">Cancel</button>
-                    <button type="submit" class="btn-primary">Save Rate</button>
-                </div>
-            </form>
-        </div>
-    </div>
+
 
     <div class="modal-overlay" id="passwordModal">
         <div class="modal-box" style="max-width:390px;">
@@ -1062,7 +1043,7 @@
         function openOrderItemsModal(orderId) {
             const order = allCachedAdminOrders.find(o => o.id === orderId);
             if (!order) return;
-            document.getElementById("orderItemsModalTitle").textContent = `Token #${order.daily_order_number} (${order.username})`;
+            document.getElementById("orderItemsModalTitle").textContent = `Token #${order.token_display || order.daily_order_number} (${order.username})`;
             document.getElementById("orderItemsModalSub").textContent = `🕒 Placed: ${order.date} ${order.time} · Total: ₹${order.total_amount.toFixed(2)}`;
 
             const grid = document.getElementById("modalItemsGridAdmin");
@@ -1198,7 +1179,7 @@
                             <div class="order-head">
                                 <div>
                                     <div style="display:flex; align-items:center; gap:0.25rem;">
-                                        <span class="token-tag">Token #${order.daily_order_number}</span>
+                                        <span class="token-tag">Token #${order.token_display || order.daily_order_number}</span>
                                         ${typeBadge}
                                     </div>
                                     <div style="font-weight:700; margin-top:0.2rem; font-size:0.9rem;">${order.username}</div>
@@ -1237,7 +1218,7 @@
                             <div class="order-head">
                                 <div>
                                     <div style="display:flex; align-items:center; gap:0.25rem;">
-                                        <span class="token-tag" style="background:var(--success);">Token #${order.daily_order_number}</span>
+                                        <span class="token-tag" style="background:var(--success);">Token #${order.token_display || order.daily_order_number}</span>
                                         ${typeBadge}
                                     </div>
                                     <div style="font-weight:700; margin-top:0.2rem; font-size:0.9rem;">${order.username}</div>
@@ -1277,7 +1258,7 @@
                             <div class="order-head">
                                 <div>
                                     <div style="display:flex; align-items:center; gap:0.25rem;">
-                                        <span class="token-tag" style="background:#8b5cf6;">Token #${order.daily_order_number}</span>
+                                        <span class="token-tag" style="background:#8b5cf6;">Token #${order.token_display || order.daily_order_number}</span>
                                         ${typeBadge}
                                     </div>
                                     <div style="font-weight:700; margin-top:0.2rem; font-size:0.9rem;">${order.username}</div>
@@ -1340,29 +1321,9 @@
             loadAdminOrders();
         }
 
-        async function openTaxModal() {
-            document.getElementById("profileDropdown").classList.remove("show");
-            try {
-                const res = await fetch("/api/admin/settings/service-tax");
-                const data = await res.json();
-                document.getElementById("taxRateInput").value = data.service_tax_percent !== undefined ? data.service_tax_percent : 5.0;
-            } catch (e) {}
-            document.getElementById("taxModal").classList.add("open");
-        }
-
-        function closeTaxModal() { document.getElementById("taxModal").classList.remove("open"); }
-
-        async function handleSaveTax(e) {
-            e.preventDefault();
-            const val = parseFloat(document.getElementById("taxRateInput").value);
-            if (isNaN(val) || val < 0) return alert("Please enter valid rate");
-            const res = await fetch("/api/admin/settings/service-tax", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ service_tax_percent: val })
-            });
-            const data = await res.json();
-            if (data.success) closeTaxModal();
+        async function switchRestaurant() {
+            await fetch("/api/admin/switch-restaurant", { method: "POST" });
+            window.location.reload();
         }
 
         function openCategoriesModal() {

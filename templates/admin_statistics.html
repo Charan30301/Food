@@ -281,7 +281,7 @@ function todayOrdersHTML(rows) {
   if (!rows.length) return '<tr><td colspan="8" class="status">No orders placed today.</td></tr>';
   return rows.map(o => `
     <tr>
-      <td>#${safe(o.daily_order_number ?? o.id)}</td>
+      <td>#${safe(o.token_display || o.daily_order_number || o.id)}</td>
       <td>${safe(o.username)}</td>
       <td>${safe(o.time)}</td>
       <td>${safe(o.status)}</td>

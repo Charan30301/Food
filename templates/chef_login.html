@@ -18,7 +18,6 @@ input,select{width:100%;padding:13px;border:1px solid #cfc3a8;border-radius:10px
 button{width:100%;margin-top:14px;padding:13px;border:0;border-radius:10px;background:#16865f;color:#fff;font-weight:800;font-size:1rem;cursor:pointer}
 .error{color:#b42318;font-size:.82rem;margin-top:10px;text-align:center;min-height:20px}
 .back{display:block;text-align:center;margin-top:16px;color:#6b4f1d;text-decoration:none;font-weight:700;font-size:.85rem}
-.hidden{display:none}
 </style>
 <script src="/static/js/pwa.js" defer></script>
 </head>
@@ -26,19 +25,17 @@ button{width:100%;margin-top:14px;padding:13px;border:0;border-radius:10px;backg
 <div class="card">
 <div class="icon">🍳</div>
 <h1 class="title">Chef Application</h1>
-<div class="sub" id="chefSub">Step 1: Enter Master Admin Password</div>
+<div class="sub">Select your restaurant and enter its password</div>
 
-<form id="masterForm">
-    <label for="password">Master Admin Password</label>
-    <input id="password" type="password" autocomplete="current-password" required autofocus>
-    <button type="submit">Verify &amp; Continue</button>
-</form>
-
-<form id="restForm" class="hidden">
+<form id="restForm">
     <label for="chefRestaurantSelect">Select Restaurant</label>
-    <select id="chefRestaurantSelect" required></select>
+    <select id="chefRestaurantSelect" required>
+        {% for r in restaurants %}
+        <option value="{{ r.id }}">{{ r.name }} (#{{ r.code }})</option>
+        {% endfor %}
+    </select>
     <label for="chefRestPassword">Restaurant Password</label>
-    <input id="chefRestPassword" type="password" placeholder="Enter restaurant password" required>
+    <input id="chefRestPassword" type="password" placeholder="Enter restaurant password" required autofocus>
     <button type="submit">Open Cooking Orders</button>
 </form>
 
@@ -46,29 +43,6 @@ button{width:100%;margin-top:14px;padding:13px;border:0;border-radius:10px;backg
 <a class="back" href="/installs2">← App installations</a>
 </div>
 <script>
-document.getElementById('masterForm').addEventListener('submit', async e => {
-    e.preventDefault();
-    const error = document.getElementById('error');
-    error.textContent = '';
-    try {
-        const res = await fetch('/api/admin/login', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ password: document.getElementById('password').value })
-        });
-        const data = await res.json();
-        if (!res.ok || !data.success) throw new Error(data.error || 'Incorrect password');
-        const sel = document.getElementById('chefRestaurantSelect');
-        sel.innerHTML = (data.restaurants || []).map(r => `<option value="${r.id}">${r.name} (#${r.code})</option>`).join('');
-        document.getElementById('masterForm').classList.add('hidden');
-        document.getElementById('restForm').classList.remove('hidden');
-        document.getElementById('chefSub').textContent = 'Step 2: Select Restaurant & Enter Password';
-        document.getElementById('chefRestPassword').focus();
-    } catch (err) {
-        error.textContent = err.message;
-    }
-});
-
 document.getElementById('restForm').addEventListener('submit', async e => {
     e.preventDefault();
     const error = document.getElementById('error');

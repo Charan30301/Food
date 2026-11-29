@@ -88,8 +88,8 @@
         .btn-super {
             display: block;
             width: 100%;
-            margin-top: 0.75rem;
-            padding: 0.7rem;
+            margin-top: 0.85rem;
+            padding: 0.75rem;
             background: #302a20;
             color: #f7e7b4;
             border-radius: 999px;
@@ -98,40 +98,34 @@
             font-size: 0.85rem;
         }
         .error-msg { color: #c53d3d; font-size: 0.85rem; margin-top: 0.85rem; }
-        .hidden { display: none; }
     </style>
     <script src="/static/js/pwa.js" defer></script>
 </head>
 <body>
     <div class="login-card">
         <h2>Reception &amp; Admin Portal</h2>
-        <p id="stepSubtitle">Step 1: Enter Master Admin Password</p>
+        <p>Select your restaurant and enter its password to open the dashboard</p>
 
-        <!-- STEP 1: Master Admin Password -->
-        <form id="masterLoginForm" onsubmit="handleMasterLogin(event)">
-            <div class="field-wrap">
-                <input type="password" id="adminPassword" placeholder="Master Admin Password" required autofocus autocomplete="current-password" />
-                <button type="button" class="password-toggle-btn" onclick="togglePasswordVisibility('adminPassword', this)" tabindex="-1">👁️</button>
-            </div>
-            <button type="submit" class="btn-login">Verify &amp; Continue</button>
-        </form>
-
-        <!-- STEP 2: Select Restaurant & Enter Restaurant Password -->
-        <form id="restaurantLoginForm" class="hidden" onsubmit="handleRestaurantLogin(event)">
+        <form id="restaurantLoginForm" onsubmit="handleRestaurantLogin(event)">
             <div class="field-wrap">
                 <label for="restaurantSelect">Select Restaurant</label>
-                <select id="restaurantSelect" required></select>
+                <select id="restaurantSelect" required>
+                    {% for r in restaurants %}
+                    <option value="{{ r.id }}">{{ r.name }} (#{{ r.code }})</option>
+                    {% endfor %}
+                </select>
             </div>
             <div class="field-wrap">
                 <label for="restaurantPassword">Restaurant Password</label>
                 <div style="position:relative;">
-                    <input type="password" id="restaurantPassword" placeholder="Enter selected restaurant password" required />
+                    <input type="password" id="restaurantPassword" placeholder="Enter restaurant password" required autofocus />
                     <button type="button" class="password-toggle-btn" onclick="togglePasswordVisibility('restaurantPassword', this)" tabindex="-1">👁️</button>
                 </div>
             </div>
             <button type="submit" class="btn-login">Open Restaurant Portal</button>
-            <a href="/super-admin" class="btn-super">👑 Open Super Admin (Manage Restaurants &amp; Tax)</a>
         </form>
+
+        <a href="/super-admin" class="btn-super">👑 Super Admin</a>
 
         <div id="errMsg" class="error-msg"></div>
     </div>
@@ -146,35 +140,6 @@
             } else {
                 input.type = "password";
                 btn.textContent = "👁️";
-            }
-        }
-
-        async function handleMasterLogin(e) {
-            e.preventDefault();
-            const password = document.getElementById("adminPassword").value.trim();
-            const err = document.getElementById("errMsg");
-            err.textContent = "";
-
-            try {
-                const res = await fetch("/api/admin/login", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ password })
-                });
-                const data = await res.json();
-                if (res.ok && data.success) {
-                    const sel = document.getElementById("restaurantSelect");
-                    const list = data.restaurants || [];
-                    sel.innerHTML = list.map(r => `<option value="${r.id}">${r.name} (#${r.code})</option>`).join('');
-                    document.getElementById("masterLoginForm").classList.add("hidden");
-                    document.getElementById("restaurantLoginForm").classList.remove("hidden");
-                    document.getElementById("stepSubtitle").textContent = "Step 2: Choose Restaurant & Enter Restaurant Password";
-                    document.getElementById("restaurantPassword").focus();
-                } else {
-                    err.textContent = data.error || "Authentication failed";
-                }
-            } catch (error) {
-                err.textContent = "Server communication error";
             }
         }
 

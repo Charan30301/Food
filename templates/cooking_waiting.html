@@ -492,7 +492,7 @@
             const o = cachedWaitingOrders.find(item => item.id === orderId);
             if (!o) return;
 
-            document.getElementById('modalOrderTitle').textContent = `Token #${o.daily_order_number} Items`;
+            document.getElementById('modalOrderTitle').textContent = `Token #${o.token_display || o.daily_order_number} Items`;
             document.getElementById('modalCustomerText').textContent = `Customer: ${o.username} · Placed: ${o.date} ${o.time} · Total: ₹${Number(o.total_amount).toFixed(2)}`;
 
             const grid = document.getElementById('modalItemsGrid');
@@ -572,7 +572,7 @@
                         <article class="order-card" onclick="openItemModal(${o.id})">
                             <div class="order-head">
                                 <div>
-                                    <span class="token-wait">Token #${escapeHtml(o.daily_order_number)}</span>
+                                    <span class="token-wait">Token #${escapeHtml(o.token_display || o.daily_order_number)}</span>
                                     <div style="font-weight: 800; margin-top: 4px; font-size:0.92rem;">${escapeHtml(o.username)}</div>
                                     <div class="muted">🕒 ${escapeHtml(o.time)} · ${escapeHtml(type)}</div>
                                 </div>
