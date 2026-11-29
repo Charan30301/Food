@@ -277,6 +277,16 @@
     <script>
         let cachedRestaurants = [];
 
+        if (window.history && window.history.replaceState) {
+            window.history.replaceState({}, document.title, "/super-admin");
+        }
+
+        window.addEventListener("pagehide", () => {
+            if (navigator.sendBeacon) {
+                navigator.sendBeacon("/api/super-admin/lock");
+            }
+        });
+
         async function loadSuperAdminData() {
             const res = await fetch("/api/super-admin/restaurants", { cache: "no-store" });
             if (!res.ok) {

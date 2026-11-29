@@ -1746,6 +1746,8 @@ def _get_all_restaurants_for_login():
 
 @app.route("/admin")
 def admin_page():
+    session.pop("is_master_admin", None)
+    session.pop("super_admin_once_token", None)
     if not session.get("is_admin") or not session.get("admin_restaurant_id"):
         return render_template("admin_login.html", restaurants=_get_all_restaurants_for_login())
     with get_db() as conn:
@@ -1760,9 +1762,20 @@ def admin_page():
 
 @app.route("/super-admin")
 def super_admin_page():
-    if not session.get("is_master_admin"):
-        return render_template("super_admin_login.html")
-    return render_template("super_admin.html")
+    provided_token = request.args.get("token", "").strip()
+    expected_token = session.pop("super_admin_once_token", None)
+    if provided_token and expected_token and hmac.compare_digest(provided_token, expected_token):
+        session["is_master_admin"] = True
+        return render_template("super_admin.html")
+    session.pop("is_master_admin", None)
+    return render_template("super_admin_login.html")
+
+
+@app.route("/api/super-admin/lock", methods=["POST"])
+def super_admin_lock():
+    session.pop("is_master_admin", None)
+    session.pop("super_admin_once_token", None)
+    return jsonify({"success": True})
 
 
 @app.route("/admin/statistics")
@@ -1829,7 +1842,7 @@ def admin_menu_management_page():
     return render_template("admin_menu_edit.html", restaurant=rest)
 
 
-# Super-Admin Master Password Verification (only asked when opening /super-admin)
+# Super-Admin Master Password Verification (asked every time /super-admin is opened)
 @app.route("/api/admin/login", methods=["POST"])
 def admin_login():
     data = request.get_json() or {}
@@ -1838,8 +1851,14 @@ def admin_login():
     if not _check_master_password(password):
         return jsonify({"error": "Incorrect master admin password"}), 401
 
+    once_token = os.urandom(24).hex()
     session["is_master_admin"] = True
-    return jsonify({"success": True, "restaurants": _get_all_restaurants_for_login()})
+    session["super_admin_once_token"] = once_token
+    return jsonify({
+        "success": True,
+        "redirect_url": f"/super-admin?token={once_token}",
+        "restaurants": _get_all_restaurants_for_login()
+    })
 
 
 # Direct Restaurant Login for Reception & Chef (Single-Step: Select Restaurant + Restaurant Password)

@@ -131,7 +131,7 @@
                 });
                 const data = await res.json();
                 if (res.ok && data.success) {
-                    window.location.href = "/super-admin";
+                    window.location.href = data.redirect_url || "/super-admin";
                 } else {
                     err.textContent = data.error || "Incorrect master password";
                 }
