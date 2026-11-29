@@ -1,0 +1,627 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <link rel="manifest" href="/manifest/customer.webmanifest">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>Choose Restaurant - Food Preorder</title>
+    <style>
+        :root {
+            --ivory: #f7f3e8;
+            --ivory-light: #fbf9f2;
+            --cream: #eee8d8;
+            --gold: #b89b5e;
+            --gold-dark: #927326;
+            --gold-light: #d8bd70;
+            --gold-border: #d8c9a4;
+            --espresso: #30291f;
+            --brown: #4a4032;
+            --brown-light: #6e6250;
+            --white: #ffffff;
+            --green: #10b981;
+            --red: #ef4444;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: "Segoe UI", system-ui, -apple-system, sans-serif; -webkit-tap-highlight-color: transparent; }
+        body {
+            min-height: 100vh;
+            background: linear-gradient(135deg, #fbf9f2 0%, #f7f3e8 45%, #eee8d8 100%);
+            color: var(--espresso);
+            padding-bottom: 50px;
+        }
+        header {
+            position: sticky;
+            top: 0;
+            z-index: 100;
+            background: rgba(251, 249, 242, 0.96);
+            border-bottom: 1px solid var(--gold-border);
+            backdrop-filter: blur(14px);
+            padding: 0.75rem 1rem;
+            box-shadow: 0 3px 15px rgba(80, 60, 25, 0.05);
+        }
+        .top-bar {
+            max-width: 1200px;
+            margin: 0 auto;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        .search-container { flex: 1; position: relative; min-width: 0; }
+        .search-input {
+            width: 100%;
+            height: 44px;
+            padding: 0 16px 0 42px;
+            font-size: 15px;
+            background: rgba(255, 255, 255, 0.94);
+            color: var(--espresso);
+            border: 1px solid var(--gold-border);
+            border-radius: 999px;
+            outline: none;
+            box-shadow: 0 3px 12px rgba(80, 60, 25, 0.06);
+        }
+        .search-input:focus { border-color: var(--gold); }
+        .search-icon { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); font-size: 17px; }
+        .profile-btn {
+            flex: 0 0 44px;
+            width: 44px;
+            height: 44px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            background: linear-gradient(135deg, #d8bd70, #b8953f);
+            border: 1px solid #927326;
+            font-size: 18px;
+            font-weight: 800;
+            color: #1c160b;
+            box-shadow: 0 3px 10px rgba(80, 60, 25, 0.18);
+        }
+        main {
+            max-width: 1200px;
+            margin: 1rem auto;
+            padding: 0 1rem;
+        }
+        .section-heading {
+            font-size: 1.05rem;
+            font-weight: 800;
+            color: var(--espresso);
+            margin-bottom: 0.75rem;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+        /* Active Orders Banner Grid across ALL restaurants */
+        .active-orders-wrapper {
+            margin-bottom: 1.4rem;
+            display: none;
+        }
+        .active-orders-wrapper.show { display: block; }
+        .active-orders-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+            gap: 12px;
+        }
+        .active-order-card {
+            background: #fffdf8;
+            border: 1.5px solid #10b981;
+            border-radius: 16px;
+            padding: 0.9rem;
+            box-shadow: 0 6px 18px rgba(16, 185, 129, 0.14);
+            cursor: pointer;
+            transition: transform 0.2s ease;
+        }
+        .active-order-card.unpaid-card {
+            border-color: #ef4444;
+            background: #fff7f7;
+            box-shadow: 0 6px 18px rgba(239, 68, 68, 0.16);
+        }
+        .active-order-card:hover { transform: translateY(-2px); }
+        .ao-top {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 8px;
+            margin-bottom: 6px;
+        }
+        .ao-rest-name {
+            font-weight: 800;
+            font-size: 0.95rem;
+            color: var(--espresso);
+        }
+        .ao-token {
+            background: #10b981;
+            color: #fff;
+            padding: 3px 9px;
+            border-radius: 999px;
+            font-weight: 800;
+            font-size: 0.78rem;
+            white-space: nowrap;
+        }
+        .unpaid-card .ao-token { background: #ef4444; }
+        .ao-status {
+            font-size: 0.82rem;
+            font-weight: 700;
+            color: #065f46;
+            margin-bottom: 4px;
+        }
+        .unpaid-card .ao-status { color: #b91c1c; }
+        .ao-sub {
+            font-size: 0.76rem;
+            color: var(--brown-light);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        /* Restaurants Grid */
+        .restaurants-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+            gap: 16px;
+        }
+        .rest-card {
+            background: rgba(255, 255, 255, 0.96);
+            border: 1px solid var(--gold-border);
+            border-radius: 18px;
+            overflow: hidden;
+            box-shadow: 0 6px 18px rgba(70, 55, 30, 0.08);
+            cursor: pointer;
+            transition: transform 0.22s ease, box-shadow 0.22s ease;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+        }
+        .rest-card:hover {
+            transform: translateY(-3px);
+            box-shadow: 0 12px 26px rgba(70, 55, 30, 0.14);
+        }
+        .rest-banner {
+            position: relative;
+            width: 100%;
+            height: 165px;
+            background: var(--cream);
+        }
+        .rest-banner img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            display: block;
+        }
+        .rest-code-pill {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            background: rgba(48, 41, 31, 0.82);
+            color: #f7e7b4;
+            padding: 3px 9px;
+            border-radius: 999px;
+            font-size: 0.72rem;
+            font-weight: 800;
+            letter-spacing: 0.5px;
+        }
+        .rest-status-pill {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            padding: 3px 9px;
+            border-radius: 999px;
+            font-size: 0.72rem;
+            font-weight: 800;
+        }
+        .rest-status-pill.open { background: #dcfce7; color: #15803d; }
+        .rest-status-pill.closed { background: #fee2e2; color: #b91c1c; }
+        .rest-body {
+            padding: 0.95rem;
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+        .rest-title-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 8px;
+        }
+        .rest-title {
+            font-size: 1.1rem;
+            font-weight: 800;
+            color: var(--espresso);
+        }
+        .rest-desc {
+            font-size: 0.82rem;
+            color: var(--brown-light);
+            line-height: 1.4;
+            display: -webkit-box;
+            line-clamp: 2;
+            -webkit-line-clamp: 2;
+            -webkit-box-orient: vertical;
+            overflow: hidden;
+        }
+        .rest-footer {
+            padding: 0.7rem 0.95rem;
+            background: #fffaf0;
+            border-top: 1px solid #ece3ce;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .cart-pill {
+            background: #fef3c7;
+            color: #92400e;
+            border: 1px solid #fde68a;
+            padding: 3px 9px;
+            border-radius: 999px;
+            font-size: 0.75rem;
+            font-weight: 800;
+        }
+        .open-menu-cta {
+            font-size: 0.82rem;
+            font-weight: 800;
+            color: var(--gold-dark);
+        }
+
+        /* Sidebar & Modal */
+        .sidebar-overlay {
+            position: fixed;
+            inset: 0;
+            background: rgba(48, 41, 31, 0.40);
+            z-index: 1100;
+            opacity: 0;
+            pointer-events: none;
+            transition: 0.3s;
+        }
+        .sidebar-overlay.active { opacity: 1; pointer-events: auto; }
+        .profile-sidebar {
+            position: fixed;
+            top: 0;
+            right: -100%;
+            width: min(88vw, 360px);
+            height: 100%;
+            background: #fbf9f2;
+            border-left: 1px solid var(--gold-border);
+            z-index: 1200;
+            display: flex;
+            flex-direction: column;
+            transition: right 0.35s ease;
+        }
+        .profile-sidebar.open { right: 0; }
+        .sidebar-header {
+            padding: 0.9rem 1.1rem;
+            border-bottom: 1px solid var(--gold-border);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .sidebar-body {
+            flex: 1;
+            padding: 1rem;
+            display: flex;
+            flex-direction: column;
+            gap: 0.9rem;
+            overflow-y: auto;
+        }
+        .profile-card {
+            background: #fffdf8;
+            border: 1px solid var(--gold-border);
+            border-radius: 12px;
+            padding: 0.85rem;
+        }
+        .profile-input-row { display: flex; gap: 6px; margin-top: 6px; }
+        .username-input {
+            flex: 1;
+            min-width: 0;
+            padding: 0.55rem;
+            border: 1px solid var(--gold-border);
+            border-radius: 8px;
+        }
+        .save-username-btn {
+            background: linear-gradient(135deg, #c2a45e, #9e7d3e);
+            color: #fff;
+            border: none;
+            padding: 0.55rem 0.85rem;
+            border-radius: 8px;
+            font-weight: 700;
+            cursor: pointer;
+        }
+        .sidebar-footer {
+            padding: 0.85rem 1rem;
+            border-top: 1px solid var(--gold-border);
+        }
+        .sidebar-logout-btn {
+            display: block;
+            width: 100%;
+            padding: 0.7rem;
+            background: rgba(239, 68, 68, 0.12);
+            color: #c94b45;
+            text-align: center;
+            border: 1px solid rgba(239, 68, 68, 0.25);
+            border-radius: 999px;
+            text-decoration: none;
+            font-weight: 800;
+        }
+
+        .modal-overlay {
+            position: fixed;
+            inset: 0;
+            background: rgba(48, 41, 31, 0.5);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            z-index: 1500;
+            padding: 14px;
+        }
+        .modal-overlay.open { display: flex; }
+        .themed-popup-box {
+            background: #fffdf7;
+            border: 1px solid var(--gold-border);
+            border-radius: 20px;
+            padding: 1.5rem 1.2rem;
+            width: 100%;
+            max-width: 400px;
+            text-align: center;
+            box-shadow: 0 20px 55px rgba(55, 43, 20, 0.25);
+        }
+        .btn-themed-ack {
+            width: 100%;
+            padding: 0.75rem;
+            background: linear-gradient(135deg, #d8bd70, #b8953f);
+            color: #fffdf7;
+            border: 1px solid #927326;
+            border-radius: 999px;
+            font-weight: 800;
+            cursor: pointer;
+            margin-top: 0.9rem;
+        }
+    </style>
+    <script src="/static/js/pwa.js" defer></script>
+</head>
+<body>
+    <header>
+        <div class="top-bar">
+            <div class="search-container">
+                <span class="search-icon">🔍</span>
+                <input type="text" id="restaurantSearchInput" class="search-input" placeholder="Search restaurants by name or code...">
+            </div>
+            <div class="profile-btn" onclick="openProfileSidebar()" title="{{ email }}">{{ username[0]|upper if username else 'U' }}</div>
+        </div>
+    </header>
+
+    <main>
+        <!-- ALL ACTIVE ORDERS ACROSS RESTAURANTS -->
+        <section class="active-orders-wrapper" id="allActiveOrdersWrapper">
+            <div class="section-heading">
+                <span>🔥 Your Live Active Orders</span>
+                <span style="font-size:0.75rem; color:var(--brown-light);">Tap any order to open restaurant</span>
+            </div>
+            <div class="active-orders-grid" id="allActiveOrdersGrid"></div>
+        </section>
+
+        <!-- RESTAURANTS LIST -->
+        <section>
+            <div class="section-heading">
+                <span>🍽️ Select a Restaurant</span>
+                <span style="font-size:0.78rem; color:var(--brown-light);" id="restaurantCountLabel">Loading...</span>
+            </div>
+            <div class="restaurants-grid" id="restaurantsGrid">
+                <div style="color:var(--brown-light); padding:1rem;">Loading restaurants...</div>
+            </div>
+        </section>
+    </main>
+
+    <!-- ALERT POPUP MODAL -->
+    <div class="modal-overlay" id="alertModal">
+        <div class="themed-popup-box">
+            <div style="font-size:2.3rem; margin-bottom:0.35rem;" id="alertIcon">✨</div>
+            <h3 style="font-size:1.15rem; font-weight:800; margin-bottom:0.45rem;" id="alertTitle">Order Update</h3>
+            <p style="font-size:0.88rem; color:var(--brown-light); line-height:1.45;" id="alertMsg"></p>
+            <button class="btn-themed-ack" onclick="acknowledgeCurrentAlert()">Understood</button>
+        </div>
+    </div>
+
+    <!-- PROFILE SIDEBAR -->
+    <div class="sidebar-overlay" id="sidebarOverlay" onclick="closeProfileSidebar()"></div>
+    <aside class="profile-sidebar" id="profileSidebar">
+        <div class="sidebar-header">
+            <h3 style="color:var(--gold-dark); font-size:1.1rem;">My Profile</h3>
+            <button style="background:none; border:none; font-size:1.5rem; color:var(--gold-dark); cursor:pointer;" onclick="closeProfileSidebar()">&times;</button>
+        </div>
+        <div class="sidebar-body">
+            <div class="profile-card">
+                <label style="font-size:0.75rem; color:var(--brown-light); font-weight:700;">Verified Gmail</label>
+                <div style="font-size:0.85rem; color:var(--gold-dark); margin-bottom:0.6rem; word-break:break-all;">{{ email }}</div>
+                <label style="font-size:0.75rem; color:var(--brown-light); font-weight:700;">Display Name</label>
+                <div class="profile-input-row">
+                    <input type="text" id="profileUsernameInput" class="username-input" value="{{ username }}">
+                    <button class="save-username-btn" onclick="saveNewUsername()">Save</button>
+                </div>
+            </div>
+            <p style="font-size:0.8rem; color:var(--brown-light); line-height:1.4;">
+                Select any restaurant to view its menu and past order history for that specific restaurant.
+            </p>
+        </div>
+        <div class="sidebar-footer">
+            <a href="/logout" class="sidebar-logout-btn">Log Out</a>
+        </div>
+    </aside>
+
+    <script>
+        let allRestaurants = [];
+        let searchTerm = "";
+        let pendingAlertOrderId = null;
+
+        document.getElementById("restaurantSearchInput").addEventListener("input", (e) => {
+            searchTerm = e.target.value.toLowerCase().trim();
+            renderRestaurants();
+        });
+
+        async function loadRestaurants() {
+            try {
+                const res = await fetch("/api/restaurants", { cache: "no-store" });
+                const data = await res.json();
+                allRestaurants = data.restaurants || [];
+                renderRestaurants();
+            } catch (e) {}
+        }
+
+        function renderRestaurants() {
+            const grid = document.getElementById("restaurantsGrid");
+            const countLabel = document.getElementById("restaurantCountLabel");
+
+            const filtered = allRestaurants.filter(r =>
+                r.name.toLowerCase().includes(searchTerm) ||
+                r.code.toLowerCase().includes(searchTerm) ||
+                (r.description || "").toLowerCase().includes(searchTerm)
+            );
+
+            countLabel.textContent = `${filtered.length} available`;
+
+            if (!filtered.length) {
+                grid.innerHTML = '<div style="color:var(--brown-light); padding:1.5rem; text-align:center; grid-column:1/-1;">No matching restaurants found.</div>';
+                return;
+            }
+
+            grid.innerHTML = filtered.map(r => {
+                const statusBadge = r.kitchen_open
+                    ? '<span class="rest-status-pill open">🟢 OPEN</span>'
+                    : '<span class="rest-status-pill closed">🔴 CLOSED</span>';
+                const cartPill = r.cart_count > 0
+                    ? `<span class="cart-pill">🛒 ${r.cart_count} item(s) • ₹${Number(r.cart_total).toFixed(2)}</span>`
+                    : `<span style="font-size:0.75rem; color:var(--brown-light);">Tap to browse menu</span>`;
+
+                return `
+                    <div class="rest-card" onclick="window.location.href='/restaurant/${r.id}'">
+                        <div>
+                            <div class="rest-banner">
+                                <img src="${r.photo_url || 'https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?w=800&auto=format&fit=crop&q=80'}" alt="${r.name}" loading="lazy">
+                                <span class="rest-code-pill">#${r.code}</span>
+                                ${statusBadge}
+                            </div>
+                            <div class="rest-body">
+                                <div class="rest-title-row">
+                                    <div class="rest-title">${r.name}</div>
+                                </div>
+                                <div class="rest-desc">${r.description || 'Freshly prepared meals & quick preorders.'}</div>
+                            </div>
+                        </div>
+                        <div class="rest-footer">
+                            ${cartPill}
+                            <span class="open-menu-cta">View Menu →</span>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        async function loadAllActiveOrders() {
+            try {
+                const res = await fetch("/api/orders/all-active", { cache: "no-store" });
+                const data = await res.json();
+                const orders = data.orders || [];
+                const alerts = data.alerts || [];
+
+                if (alerts.length > 0 && !pendingAlertOrderId) {
+                    const al = alerts[0];
+                    pendingAlertOrderId = al.order_id;
+                    document.getElementById("alertIcon").textContent = al.status === "delivered" ? "🎉" : "❌";
+                    document.getElementById("alertTitle").textContent = al.status === "delivered"
+                        ? `Order Delivered (${al.restaurant_name})!`
+                        : `Order Cancelled (${al.restaurant_name})`;
+                    document.getElementById("alertMsg").textContent = al.status === "delivered"
+                        ? `Token #${al.token_display} has been delivered! Enjoy your meal.`
+                        : `Token #${al.token_display}: ${al.reason || "Order cancelled."}`;
+                    document.getElementById("alertModal").classList.add("open");
+                }
+
+                const wrapper = document.getElementById("allActiveOrdersWrapper");
+                const grid = document.getElementById("allActiveOrdersGrid");
+
+                if (!orders.length) {
+                    wrapper.classList.remove("show");
+                    grid.innerHTML = "";
+                    return;
+                }
+
+                wrapper.classList.add("show");
+                grid.innerHTML = orders.map(o => {
+                    const isUnpaid = !['paid', 'partial'].includes(o.payment_status);
+                    const isPartial = o.payment_status === 'partial';
+                    const dueVal = Number(o.counter_due_amount || 0).toFixed(2);
+                    const pickupBy = o.pickup_by_time ? `before ${o.pickup_by_time}` : "within 5 mins";
+
+                    let statusText = "";
+                    if (o.status === 'placed') {
+                        statusText = `⏳ Awaiting Kitchen Acceptance (${o.seconds_left}s)`;
+                    } else if (isUnpaid) {
+                        statusText = `💳 Accepted! Tap to complete payment`;
+                    } else if (o.status === 'accepted') {
+                        statusText = isPartial ? `👨‍🍳 Accepted • Pay ₹${dueVal} at Counter` : `👨‍🍳 Accepted by Kitchen`;
+                    } else if (o.status === 'preparing') {
+                        statusText = isPartial ? `🍳 Preparing • Pay ₹${dueVal} at Counter` : `🍳 Kitchen is preparing your food`;
+                    } else if (o.status === 'prepared') {
+                        statusText = isPartial
+                            ? `🔥 Ready! Pay ₹${dueVal} & Collect ${pickupBy}`
+                            : `🔥 Ready! Collect ${pickupBy} so food stays hot!`;
+                    }
+
+                    const targetUrl = isUnpaid ? `/cart?restaurant_id=${o.restaurant_id}` : `/menu?restaurant_id=${o.restaurant_id}`;
+
+                    return `
+                        <div class="active-order-card ${isUnpaid ? 'unpaid-card' : ''}" onclick="window.location.href='${targetUrl}'">
+                            <div class="ao-top">
+                                <span class="ao-rest-name">🏪 ${o.restaurant_name}</span>
+                                <span class="ao-token">Token #${o.token_display}</span>
+                            </div>
+                            <div class="ao-status">${statusText}</div>
+                            <div class="ao-sub">
+                                <span>Total: ₹${Number(o.total_amount).toFixed(2)} (${o.payment_status.toUpperCase()})</span>
+                                <span style="font-weight:800; color:var(--gold-dark);">Open →</span>
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+            } catch (e) {}
+        }
+
+        async function acknowledgeCurrentAlert() {
+            document.getElementById("alertModal").classList.remove("open");
+            if (pendingAlertOrderId) {
+                const oid = pendingAlertOrderId;
+                pendingAlertOrderId = null;
+                try {
+                    await fetch("/api/order/ack-alert", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ order_id: oid })
+                    });
+                } catch (e) {}
+                loadAllActiveOrders();
+            }
+        }
+
+        function openProfileSidebar() {
+            document.getElementById("profileSidebar").classList.add("open");
+            document.getElementById("sidebarOverlay").classList.add("active");
+        }
+        function closeProfileSidebar() {
+            document.getElementById("profileSidebar").classList.remove("open");
+            document.getElementById("sidebarOverlay").classList.remove("active");
+        }
+        async function saveNewUsername() {
+            const newName = document.getElementById("profileUsernameInput").value.trim();
+            if (!newName) return;
+            const res = await fetch("/api/profile/update-username", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ username: newName })
+            });
+            const data = await res.json();
+            if (data.success) window.location.reload();
+        }
+
+        loadRestaurants();
+        loadAllActiveOrders();
+        setInterval(loadAllActiveOrders, 2500);
+        setInterval(loadRestaurants, 8000);
+    </script>
+</body>
+</html>

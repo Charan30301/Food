@@ -1,0 +1,427 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>Super Admin - Multi-Restaurant Portal</title>
+    <style>
+        :root {
+            --bg: #f8f5ec;
+            --card-bg: #fffdf7;
+            --card-border: #ded3b8;
+            --text-main: #302a20;
+            --text-muted: #766d5d;
+            --primary: #b8953f;
+            --primary-dark: #927326;
+            --success: #18a878;
+            --danger: #d94b4b;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', system-ui, sans-serif; }
+        body {
+            background: linear-gradient(180deg, #fffdf8 0%, #f8f5ec 55%, #f4efe2 100%);
+            color: var(--text-main);
+            min-height: 100vh;
+            padding-bottom: 3rem;
+        }
+        header {
+            background: rgba(255, 253, 247, 0.96);
+            border-bottom: 1px solid var(--card-border);
+            padding: 0.75rem 1rem;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            position: sticky;
+            top: 0;
+            z-index: 100;
+            box-shadow: 0 3px 14px rgba(100, 75, 25, 0.08);
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+        .header-title { font-size: 1.05rem; font-weight: 800; display: flex; align-items: center; gap: 6px; }
+        .header-btns { display: flex; gap: 6px; flex-wrap: wrap; }
+        .btn-top {
+            background: #fffaf0;
+            color: #49391a;
+            border: 1px solid var(--card-border);
+            padding: 0.45rem 0.85rem;
+            border-radius: 999px;
+            font-weight: 700;
+            font-size: 0.78rem;
+            cursor: pointer;
+            text-decoration: none;
+        }
+        .btn-gold {
+            background: linear-gradient(135deg, #d8bd70, #b8953f);
+            color: #fffdf7;
+            border: 1px solid #927326;
+            padding: 0.5rem 1rem;
+            border-radius: 999px;
+            font-weight: 800;
+            font-size: 0.82rem;
+            cursor: pointer;
+        }
+        .container { max-width: 1150px; margin: 1rem auto; padding: 0 0.85rem; }
+        .card-box {
+            background: var(--card-bg);
+            border: 1px solid var(--card-border);
+            border-radius: 16px;
+            padding: 1.1rem;
+            margin-bottom: 1.1rem;
+            box-shadow: 0 4px 14px rgba(90, 70, 30, 0.05);
+        }
+        .section-head {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 0.85rem;
+            padding-bottom: 0.55rem;
+            border-bottom: 1px solid #e7dfcd;
+            flex-wrap: wrap;
+            gap: 8px;
+        }
+        .section-head h2 { font-size: 1rem; font-weight: 800; }
+        .tax-row {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+        .tax-input {
+            width: 120px;
+            padding: 0.55rem 0.75rem;
+            border: 1px solid var(--card-border);
+            border-radius: 10px;
+            background: #fffaf0;
+            font-size: 0.95rem;
+            font-weight: 700;
+        }
+        .rest-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+            gap: 14px;
+        }
+        .rest-card {
+            background: #fffdf8;
+            border: 1px solid var(--card-border);
+            border-radius: 14px;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+        }
+        .rest-card img { width: 100%; height: 140px; object-fit: cover; background: #eee8d8; }
+        .rest-info { padding: 0.85rem; display: flex; flex-direction: column; gap: 5px; }
+        .code-badge {
+            display: inline-block;
+            background: #302a20;
+            color: #f7e7b4;
+            padding: 2px 8px;
+            border-radius: 999px;
+            font-size: 0.72rem;
+            font-weight: 800;
+        }
+        .rest-actions {
+            padding: 0.65rem 0.85rem;
+            background: #faf5e8;
+            border-top: 1px solid #e7dfcd;
+            display: flex;
+            gap: 6px;
+        }
+        .btn-sm {
+            flex: 1;
+            padding: 0.45rem;
+            border-radius: 8px;
+            border: 1px solid var(--card-border);
+            background: #fff;
+            font-weight: 700;
+            font-size: 0.76rem;
+            cursor: pointer;
+        }
+        .btn-del { background: #fff1ef; color: #c53d3d; border-color: #e3aaa4; }
+
+        .modal-overlay {
+            position: fixed;
+            inset: 0;
+            background: rgba(55, 43, 20, 0.6);
+            backdrop-filter: blur(4px);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            z-index: 2000;
+            padding: 12px;
+        }
+        .modal-overlay.open { display: flex; }
+        .modal-box {
+            background: #fffdf7;
+            border: 1px solid var(--card-border);
+            border-radius: 16px;
+            width: 100%;
+            max-width: 450px;
+            padding: 1.25rem;
+            max-height: 90vh;
+            overflow-y: auto;
+        }
+        .form-field { margin-bottom: 10px; }
+        .form-field label { display: block; font-size: 0.78rem; font-weight: 700; color: var(--text-muted); margin-bottom: 4px; }
+        .form-input {
+            width: 100%;
+            padding: 0.6rem 0.75rem;
+            background: #fffaf0;
+            border: 1px solid var(--card-border);
+            border-radius: 8px;
+            font-size: 0.9rem;
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <div class="header-title"><span>👑</span><span>Super Admin Portal</span></div>
+        <div class="header-btns">
+            <a href="/admin" class="btn-top">🏨 Reception Login</a>
+            <a href="/chef" class="btn-top">🍳 Chef Login</a>
+            <button class="btn-top" onclick="openMasterPwdModal()">🔑 Master Password</button>
+            <button class="btn-top" style="color:#c53d3d;" onclick="logoutSuperAdmin()">🚪 Sign Out</button>
+        </div>
+    </header>
+
+    <div class="container">
+        <!-- GLOBAL DIGITAL SERVICE TAX (SUPER ADMIN ONLY) -->
+        <div class="card-box">
+            <div class="section-head">
+                <h2>💰 Global Digital Service Tax (Applies to All Restaurants)</h2>
+            </div>
+            <p style="font-size:0.82rem; color:var(--text-muted); margin-bottom:0.75rem;">
+                This percentage applies uniformly across all restaurants for full online payments. Individual restaurant admins cannot edit this.
+            </p>
+            <div class="tax-row">
+                <input type="number" step="0.1" min="0" max="50" id="globalTaxInput" class="tax-input" placeholder="5.0">
+                <span style="font-weight:800;">%</span>
+                <button class="btn-gold" onclick="saveGlobalTax()">Save Tax Rate</button>
+                <span id="taxSavedMsg" style="font-size:0.82rem; color:var(--success); font-weight:700;"></span>
+            </div>
+        </div>
+
+        <!-- RESTAURANTS MANAGEMENT -->
+        <div class="card-box">
+            <div class="section-head">
+                <h2>🏪 Registered Restaurants</h2>
+                <button class="btn-gold" onclick="openRestModal()">+ Add New Restaurant</button>
+            </div>
+            <div class="rest-grid" id="restaurantsListGrid">
+                <div style="color:var(--text-muted);">Loading restaurants...</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ADD / EDIT RESTAURANT MODAL -->
+    <div class="modal-overlay" id="restModal">
+        <div class="modal-box">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+                <h3 id="restModalTitle">Add New Restaurant</h3>
+                <button style="background:none; border:none; font-size:1.5rem; cursor:pointer;" onclick="closeRestModal()">&times;</button>
+            </div>
+            <form id="restForm" onsubmit="saveRestaurant(event)" enctype="multipart/form-data">
+                <input type="hidden" id="editRestId" name="id">
+                <div class="form-field">
+                    <label>Restaurant Name *</label>
+                    <input type="text" id="restNameInput" name="name" class="form-input" placeholder="e.g. Spicy Bawarchi" required>
+                </div>
+                <div class="form-field">
+                    <label>3-Character Token Code * (e.g. GPH, SBW -> Tokens show as #0GPH, #1SBW)</label>
+                    <input type="text" id="restCodeInput" name="code" maxlength="3" minlength="3" style="text-transform:uppercase; font-weight:800;" class="form-input" placeholder="GPH" required>
+                </div>
+                <div class="form-field">
+                    <label>Restaurant Reception / Chef Login Password *</label>
+                    <input type="text" id="restPassInput" name="password" class="form-input" placeholder="Enter login password for this restaurant">
+                </div>
+                <div class="form-field">
+                    <label>Short Description</label>
+                    <input type="text" id="restDescInput" name="description" class="form-input" placeholder="Biryani, Tiffins, Chinese & Meals">
+                </div>
+                <div class="form-field">
+                    <label>Upload Restaurant Banner Photo</label>
+                    <input type="file" name="image_file" accept="image/*" class="form-input" style="background:#fff;">
+                </div>
+                <div class="form-field">
+                    <label>Or Banner Image URL</label>
+                    <input type="text" id="restUrlInput" name="image_url" class="form-input" placeholder="https://...">
+                </div>
+                <div class="form-field">
+                    <label>Status</label>
+                    <select id="restActiveSelect" name="is_active" class="form-input">
+                        <option value="true">🟢 Active (Visible to Customers)</option>
+                        <option value="false">🔴 Hidden / Disabled</option>
+                    </select>
+                </div>
+                <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:14px;">
+                    <button type="button" class="btn-top" onclick="closeRestModal()">Cancel</button>
+                    <button type="submit" class="btn-gold">Save Restaurant</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- CHANGE MASTER PASSWORD MODAL -->
+    <div class="modal-overlay" id="masterPwdModal">
+        <div class="modal-box" style="max-width:380px;">
+            <h3 style="margin-bottom:8px;">Change Master Admin Password</h3>
+            <p style="font-size:0.8rem; color:var(--text-muted); margin-bottom:10px;">Used for Step 1 login on Reception, Chef, and Super Admin portals.</p>
+            <input type="password" id="newMasterPwd" class="form-input" placeholder="New password (min 6 chars)">
+            <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:12px;">
+                <button class="btn-top" onclick="closeMasterPwdModal()">Cancel</button>
+                <button class="btn-gold" onclick="saveMasterPassword()">Update</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let cachedRestaurants = [];
+
+        async function loadSuperAdminData() {
+            const res = await fetch("/api/super-admin/restaurants", { cache: "no-store" });
+            if (!res.ok) {
+                window.location.href = "/admin";
+                return;
+            }
+            const data = await res.json();
+            cachedRestaurants = data.restaurants || [];
+            document.getElementById("globalTaxInput").value = data.service_tax_percent !== undefined ? data.service_tax_percent : 5.0;
+            renderRestaurants();
+        }
+
+        function renderRestaurants() {
+            const grid = document.getElementById("restaurantsListGrid");
+            if (!cachedRestaurants.length) {
+                grid.innerHTML = '<div style="color:var(--text-muted);">No restaurants added yet.</div>';
+                return;
+            }
+            grid.innerHTML = cachedRestaurants.map(r => `
+                <div class="rest-card">
+                    <div>
+                        <img src="${r.photo_url || 'https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?w=800&auto=format&fit=crop&q=80'}" alt="${r.name}">
+                        <div class="rest-info">
+                            <div style="display:flex; justify-content:space-between; align-items:center;">
+                                <strong style="font-size:1rem;">${r.name}</strong>
+                                <span class="code-badge">Token #0${r.code}</span>
+                            </div>
+                            <div style="font-size:0.78rem; color:var(--text-muted);">${r.description || 'No description'}</div>
+                            <div style="font-size:0.76rem; font-weight:700; margin-top:3px;">
+                                ${r.is_active ? '🟢 Visible' : '🔴 Disabled'} · ${r.kitchen_open ? 'Kitchen OPEN' : 'Kitchen CLOSED'} · Orders: ${r.total_orders || 0}
+                            </div>
+                        </div>
+                    </div>
+                    <div class="rest-actions">
+                        <button class="btn-sm" onclick="editRestaurant(${r.id})">✏️ Edit</button>
+                        <button class="btn-sm btn-del" onclick="deleteRestaurant(${r.id}, '${r.name.replace(/'/g, "\'")}')">🗑️ Delete</button>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        async function saveGlobalTax() {
+            const val = parseFloat(document.getElementById("globalTaxInput").value);
+            if (isNaN(val) || val < 0) return alert("Enter a valid percentage");
+            const res = await fetch("/api/admin/settings/service-tax", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ service_tax_percent: val })
+            });
+            const data = await res.json();
+            if (data.success) {
+                const msg = document.getElementById("taxSavedMsg");
+                msg.textContent = "✓ Saved!";
+                setTimeout(() => msg.textContent = "", 2500);
+            } else {
+                alert(data.error || "Failed to update tax");
+            }
+        }
+
+        function openRestModal() {
+            document.getElementById("restModalTitle").textContent = "Add New Restaurant";
+            document.getElementById("editRestId").value = "";
+            document.getElementById("restNameInput").value = "";
+            document.getElementById("restCodeInput").value = "";
+            document.getElementById("restPassInput").value = "";
+            document.getElementById("restPassInput").required = true;
+            document.getElementById("restPassInput").placeholder = "Set password for this restaurant";
+            document.getElementById("restDescInput").value = "";
+            document.getElementById("restUrlInput").value = "";
+            document.getElementById("restActiveSelect").value = "true";
+            document.getElementById("restModal").classList.add("open");
+        }
+
+        function editRestaurant(id) {
+            const r = cachedRestaurants.find(item => item.id === id);
+            if (!r) return;
+            document.getElementById("restModalTitle").textContent = "Edit Restaurant";
+            document.getElementById("editRestId").value = r.id;
+            document.getElementById("restNameInput").value = r.name;
+            document.getElementById("restCodeInput").value = r.code;
+            document.getElementById("restPassInput").value = "";
+            document.getElementById("restPassInput").required = false;
+            document.getElementById("restPassInput").placeholder = "Leave blank to keep existing password";
+            document.getElementById("restDescInput").value = r.description || "";
+            document.getElementById("restUrlInput").value = r.photo_url || "";
+            document.getElementById("restActiveSelect").value = r.is_active ? "true" : "false";
+            document.getElementById("restModal").classList.add("open");
+        }
+
+        function closeRestModal() { document.getElementById("restModal").classList.remove("open"); }
+
+        async function saveRestaurant(e) {
+            e.preventDefault();
+            const form = document.getElementById("restForm");
+            const res = await fetch("/api/super-admin/restaurants/save", {
+                method: "POST",
+                body: new FormData(form)
+            });
+            const data = await res.json();
+            if (data.success) {
+                closeRestModal();
+                loadSuperAdminData();
+            } else {
+                alert(data.error || "Could not save restaurant");
+            }
+        }
+
+        async function deleteRestaurant(id, name) {
+            if (!confirm(`Delete "${name}" and all its menu items & orders permanently?`)) return;
+            const res = await fetch("/api/super-admin/restaurants/delete", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ id })
+            });
+            const data = await res.json();
+            if (data.success) loadSuperAdminData();
+            else alert(data.error || "Delete failed");
+        }
+
+        function openMasterPwdModal() { document.getElementById("masterPwdModal").classList.add("open"); }
+        function closeMasterPwdModal() { document.getElementById("masterPwdModal").classList.remove("open"); }
+
+        async function saveMasterPassword() {
+            const pwd = document.getElementById("newMasterPwd").value.trim();
+            if (pwd.length < 6) return alert("Min 6 characters required");
+            const res = await fetch("/api/super-admin/change-master-password", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ new_password: pwd })
+            });
+            const data = await res.json();
+            if (data.success) {
+                closeMasterPwdModal();
+                alert("Master Admin password updated!");
+            } else {
+                alert(data.error || "Update failed");
+            }
+        }
+
+        async function logoutSuperAdmin() {
+            await fetch("/api/admin/logout", { method: "POST" });
+            window.location.href = "/admin";
+        }
+
+        loadSuperAdminData();
+    </script>
+</body>
+</html>

@@ -7,30 +7,87 @@
 <link rel="manifest" href="/manifest/chef.webmanifest">
 <title>Chef Login</title>
 <style>
-*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:linear-gradient(180deg,#fffdf8,#f4efe2);font-family:system-ui,-apple-system,Segoe UI,sans-serif;color:#302a20;padding:20px}
-.card{width:min(390px,100%);background:#fffdf7;border:1px solid #ded3b8;border-radius:20px;padding:28px;box-shadow:0 18px 50px #00000012}
-.icon{font-size:48px;text-align:center}.title{text-align:center;margin:8px 0 4px}.sub{text-align:center;color:#766d5d;font-size:.9rem;margin-bottom:22px}
-label{display:block;font-weight:700;font-size:.82rem;margin-bottom:6px}input{width:100%;padding:13px;border:1px solid #cfc3a8;border-radius:10px;font-size:1rem;background:#fff}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:linear-gradient(180deg,#fffdf8,#f4efe2);font-family:system-ui,-apple-system,Segoe UI,sans-serif;color:#302a20;padding:20px}
+.card{width:min(400px,100%);background:#fffdf7;border:1px solid #ded3b8;border-radius:20px;padding:28px;box-shadow:0 18px 50px #00000012}
+.icon{font-size:48px;text-align:center}
+.title{text-align:center;margin:8px 0 4px}
+.sub{text-align:center;color:#766d5d;font-size:.9rem;margin-bottom:20px}
+label{display:block;font-weight:700;font-size:.82rem;margin:10px 0 6px}
+input,select{width:100%;padding:13px;border:1px solid #cfc3a8;border-radius:10px;font-size:1rem;background:#fff}
 button{width:100%;margin-top:14px;padding:13px;border:0;border-radius:10px;background:#16865f;color:#fff;font-weight:800;font-size:1rem;cursor:pointer}
-.error{color:#b42318;font-size:.82rem;margin-top:10px;text-align:center;min-height:20px}.back{display:block;text-align:center;margin-top:16px;color:#6b4f1d;text-decoration:none;font-weight:700;font-size:.85rem}
+.error{color:#b42318;font-size:.82rem;margin-top:10px;text-align:center;min-height:20px}
+.back{display:block;text-align:center;margin-top:16px;color:#6b4f1d;text-decoration:none;font-weight:700;font-size:.85rem}
+.hidden{display:none}
 </style>
 <script src="/static/js/pwa.js" defer></script>
 </head>
 <body data-pwa-role="chef">
 <div class="card">
-<div class="icon">🍳</div><h1 class="title">Chef Application</h1><div class="sub">Enter the kitchen password to continue.</div>
-<form id="loginForm"><label for="password">Password</label><input id="password" type="password" autocomplete="current-password" required autofocus><button>Open Cooking Orders</button><div id="error" class="error"></div></form>
-<a class="back" href="/installs">← App installations</a>
+<div class="icon">🍳</div>
+<h1 class="title">Chef Application</h1>
+<div class="sub" id="chefSub">Step 1: Enter Master Admin Password</div>
+
+<form id="masterForm">
+    <label for="password">Master Admin Password</label>
+    <input id="password" type="password" autocomplete="current-password" required autofocus>
+    <button type="submit">Verify &amp; Continue</button>
+</form>
+
+<form id="restForm" class="hidden">
+    <label for="chefRestaurantSelect">Select Restaurant</label>
+    <select id="chefRestaurantSelect" required></select>
+    <label for="chefRestPassword">Restaurant Password</label>
+    <input id="chefRestPassword" type="password" placeholder="Enter restaurant password" required>
+    <button type="submit">Open Cooking Orders</button>
+</form>
+
+<div id="error" class="error"></div>
+<a class="back" href="/installs2">← App installations</a>
 </div>
 <script>
-document.getElementById('loginForm').addEventListener('submit',async e=>{
- e.preventDefault(); const error=document.getElementById('error'); error.textContent='';
- try{
-  const res=await fetch('/api/admin/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:document.getElementById('password').value})});
-  const data=await res.json();
-  if(!res.ok||!data.success) throw new Error(data.error||'Incorrect password');
-  location.href='/chef';
- }catch(err){error.textContent=err.message}
+document.getElementById('masterForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    const error = document.getElementById('error');
+    error.textContent = '';
+    try {
+        const res = await fetch('/api/admin/login', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ password: document.getElementById('password').value })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) throw new Error(data.error || 'Incorrect password');
+        const sel = document.getElementById('chefRestaurantSelect');
+        sel.innerHTML = (data.restaurants || []).map(r => `<option value="${r.id}">${r.name} (#${r.code})</option>`).join('');
+        document.getElementById('masterForm').classList.add('hidden');
+        document.getElementById('restForm').classList.remove('hidden');
+        document.getElementById('chefSub').textContent = 'Step 2: Select Restaurant & Enter Password';
+        document.getElementById('chefRestPassword').focus();
+    } catch (err) {
+        error.textContent = err.message;
+    }
+});
+
+document.getElementById('restForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    const error = document.getElementById('error');
+    error.textContent = '';
+    try {
+        const res = await fetch('/api/admin/login-restaurant', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                restaurant_id: document.getElementById('chefRestaurantSelect').value,
+                password: document.getElementById('chefRestPassword').value
+            })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) throw new Error(data.error || 'Incorrect restaurant password');
+        location.href = '/chef';
+    } catch (err) {
+        error.textContent = err.message;
+    }
 });
 </script>
 </body></html>

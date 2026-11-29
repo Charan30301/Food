@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-    <title>Hotel Admin Login</title>
+    <title>Reception & Admin Login</title>
     <style>
         :root {
             --gold: #b8953f;
@@ -15,38 +15,26 @@
             --text: #302a20;
             --muted: #766d5d;
         }
-
-        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; }
-
-        html, body {
-            width: 100%;
-            max-width: 100vw;
-            min-height: 100vh;
-            overflow-x: hidden;
-        }
-
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', system-ui, sans-serif; }
         body {
-            background: radial-gradient(circle at top, #fffdf8 0%, #f8f5ec 55%, #f1ead9 100%) !important;
-            color: var(--text) !important;
+            background: radial-gradient(circle at top, #fffdf8 0%, #f8f5ec 55%, #f1ead9 100%);
+            color: var(--text);
+            min-height: 100vh;
             display: flex;
             align-items: center;
             justify-content: center;
             padding: 16px;
         }
-
         .login-card {
-            background: rgba(255,253,247,0.97) !important;
-            border: 1px solid var(--border) !important;
-            border-radius: 20px !important;
-            padding: 2rem 1.4rem !important;
-            box-shadow: 0 20px 55px rgba(80,60,25,0.14), 0 3px 10px rgba(80,60,25,0.06) !important;
-            position: relative;
-            overflow: hidden;
+            background: rgba(255,253,247,0.97);
+            border: 1px solid var(--border);
+            border-radius: 20px;
+            padding: 2rem 1.4rem;
+            box-shadow: 0 20px 55px rgba(80,60,25,0.14);
             width: 100%;
-            max-width: 380px;
+            max-width: 400px;
             text-align: center;
         }
-
         .login-card::before {
             content: "🛡️";
             display: flex;
@@ -59,46 +47,22 @@
             border-radius: 50%;
             background: linear-gradient(135deg, var(--gold-light), var(--gold));
             border: 1px solid var(--gold-dark);
-            box-shadow: 0 6px 16px rgba(100,75,25,0.18);
         }
-
-        .login-card h2 {
-            color: var(--text) !important;
-            font-size: 1.35rem !important;
-            font-weight: 800 !important;
-            margin-bottom: 0.35rem;
-        }
-
-        .login-card p {
-            color: var(--muted) !important;
-            line-height: 1.4 !important;
-            font-size: 0.85rem;
-            margin-bottom: 1.35rem;
-        }
-
-        .password-input-wrapper {
-            position: relative;
+        h2 { font-size: 1.35rem; font-weight: 800; margin-bottom: 0.35rem; }
+        p { color: var(--muted); font-size: 0.85rem; margin-bottom: 1.25rem; line-height: 1.4; }
+        .field-wrap { position: relative; width: 100%; margin-bottom: 0.9rem; text-align: left; }
+        label { display: block; font-size: 0.78rem; font-weight: 700; color: var(--muted); margin-bottom: 4px; }
+        input, select {
             width: 100%;
-            margin-bottom: 1rem;
-        }
-
-        .password-input-wrapper input {
-            width: 100%;
-            background: #fffaf0 !important;
-            color: var(--text) !important;
-            border: 1px solid #d9ccb0 !important;
-            border-radius: 12px !important;
-            padding: 0.85rem 2.8rem 0.85rem 0.85rem !important;
+            background: #fffaf0;
+            color: var(--text);
+            border: 1px solid #d9ccb0;
+            border-radius: 12px;
+            padding: 0.82rem 0.9rem;
             font-size: 0.95rem;
             outline: none;
-            box-sizing: border-box;
         }
-
-        .password-input-wrapper input:focus {
-            border-color: var(--gold) !important;
-            box-shadow: 0 0 0 3px rgba(184,149,63,0.14) !important;
-        }
-
+        input:focus, select:focus { border-color: var(--gold); }
         .password-toggle-btn {
             position: absolute;
             right: 12px;
@@ -108,53 +72,67 @@
             border: none;
             cursor: pointer;
             font-size: 1.15rem;
-            color: var(--muted);
-            padding: 4px;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            user-select: none;
         }
-
         .btn-login {
             width: 100%;
-            background: linear-gradient(135deg, var(--gold-light), var(--gold)) !important;
-            color: #fffdf7 !important;
-            border: 1px solid var(--gold-dark) !important;
-            border-radius: 999px !important;
-            padding: 0.85rem !important;
+            background: linear-gradient(135deg, var(--gold-light), var(--gold));
+            color: #fffdf7;
+            border: 1px solid var(--gold-dark);
+            border-radius: 999px;
+            padding: 0.85rem;
             font-size: 0.95rem;
             font-weight: 800;
             cursor: pointer;
-            box-shadow: 0 6px 16px rgba(100,75,25,0.18) !important;
-            transition: all 0.2s ease;
+            margin-top: 0.3rem;
         }
-
-        .btn-login:hover {
-            background: linear-gradient(135deg, #dfc77f, #a98532) !important;
-        }
-
-        .error-msg {
-            color: #c53d3d !important;
+        .btn-super {
+            display: block;
+            width: 100%;
+            margin-top: 0.75rem;
+            padding: 0.7rem;
+            background: #302a20;
+            color: #f7e7b4;
+            border-radius: 999px;
+            text-decoration: none;
+            font-weight: 800;
             font-size: 0.85rem;
-            margin-top: 0.85rem;
         }
+        .error-msg { color: #c53d3d; font-size: 0.85rem; margin-top: 0.85rem; }
+        .hidden { display: none; }
     </style>
-<script src="/static/js/pwa.js" defer></script>
+    <script src="/static/js/pwa.js" defer></script>
 </head>
 <body>
     <div class="login-card">
-        <h2>Admin Authentication</h2>
-        <p>Enter the security key to access the operations panel</p>
-        <form id="adminLoginForm" onsubmit="handleLogin(event)">
-            <div class="password-input-wrapper">
-                <input type="password" id="adminPassword" placeholder="Admin Password" required autofocus autocomplete="current-password" />
-                <button type="button" class="password-toggle-btn" onclick="togglePasswordVisibility('adminPassword', this)" title="Show/Hide Password" tabindex="-1">
-                    👁️
-                </button>
+        <h2>Reception &amp; Admin Portal</h2>
+        <p id="stepSubtitle">Step 1: Enter Master Admin Password</p>
+
+        <!-- STEP 1: Master Admin Password -->
+        <form id="masterLoginForm" onsubmit="handleMasterLogin(event)">
+            <div class="field-wrap">
+                <input type="password" id="adminPassword" placeholder="Master Admin Password" required autofocus autocomplete="current-password" />
+                <button type="button" class="password-toggle-btn" onclick="togglePasswordVisibility('adminPassword', this)" tabindex="-1">👁️</button>
             </div>
-            <button type="submit" class="btn-login">Unlock Admin Panel</button>
+            <button type="submit" class="btn-login">Verify &amp; Continue</button>
         </form>
+
+        <!-- STEP 2: Select Restaurant & Enter Restaurant Password -->
+        <form id="restaurantLoginForm" class="hidden" onsubmit="handleRestaurantLogin(event)">
+            <div class="field-wrap">
+                <label for="restaurantSelect">Select Restaurant</label>
+                <select id="restaurantSelect" required></select>
+            </div>
+            <div class="field-wrap">
+                <label for="restaurantPassword">Restaurant Password</label>
+                <div style="position:relative;">
+                    <input type="password" id="restaurantPassword" placeholder="Enter selected restaurant password" required />
+                    <button type="button" class="password-toggle-btn" onclick="togglePasswordVisibility('restaurantPassword', this)" tabindex="-1">👁️</button>
+                </div>
+            </div>
+            <button type="submit" class="btn-login">Open Restaurant Portal</button>
+            <a href="/super-admin" class="btn-super">👑 Open Super Admin (Manage Restaurants &amp; Tax)</a>
+        </form>
+
         <div id="errMsg" class="error-msg"></div>
     </div>
 
@@ -171,7 +149,7 @@
             }
         }
 
-        async function handleLogin(e) {
+        async function handleMasterLogin(e) {
             e.preventDefault();
             const password = document.getElementById("adminPassword").value.trim();
             const err = document.getElementById("errMsg");
@@ -185,9 +163,39 @@
                 });
                 const data = await res.json();
                 if (res.ok && data.success) {
-                    window.location.reload();
+                    const sel = document.getElementById("restaurantSelect");
+                    const list = data.restaurants || [];
+                    sel.innerHTML = list.map(r => `<option value="${r.id}">${r.name} (#${r.code})</option>`).join('');
+                    document.getElementById("masterLoginForm").classList.add("hidden");
+                    document.getElementById("restaurantLoginForm").classList.remove("hidden");
+                    document.getElementById("stepSubtitle").textContent = "Step 2: Choose Restaurant & Enter Restaurant Password";
+                    document.getElementById("restaurantPassword").focus();
                 } else {
                     err.textContent = data.error || "Authentication failed";
+                }
+            } catch (error) {
+                err.textContent = "Server communication error";
+            }
+        }
+
+        async function handleRestaurantLogin(e) {
+            e.preventDefault();
+            const restaurant_id = document.getElementById("restaurantSelect").value;
+            const password = document.getElementById("restaurantPassword").value.trim();
+            const err = document.getElementById("errMsg");
+            err.textContent = "";
+
+            try {
+                const res = await fetch("/api/admin/login-restaurant", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ restaurant_id, password })
+                });
+                const data = await res.json();
+                if (res.ok && data.success) {
+                    window.location.reload();
+                } else {
+                    err.textContent = data.error || "Invalid restaurant password";
                 }
             } catch (error) {
                 err.textContent = "Server communication error";
