@@ -1,0 +1,543 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#173d2b">
+
+  <title>Privacy Policy | Food Preorder</title>
+  <meta name="description" content="Read the Food Preorder Privacy Policy to understand how we collect, use, and protect your information when you preorder food.">
+
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    html {
+      scroll-behavior: smooth;
+    }
+
+    body {
+      font-family: Arial, Helvetica, sans-serif;
+      background: #f7f9f6;
+      color: #26332b;
+      line-height: 1.75;
+    }
+
+    header {
+      background: #173d2b;
+      color: white;
+      padding: 22px 7%;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 15px;
+    }
+
+    .brand {
+      font-size: 23px;
+      font-weight: 800;
+      letter-spacing: -0.5px;
+    }
+
+    .brand span {
+      color: #a8e6b8;
+    }
+
+    nav a {
+      color: white;
+      text-decoration: none;
+      margin-left: 22px;
+      font-size: 14px;
+    }
+
+    nav a:hover {
+      color: #a8e6b8;
+    }
+
+    .hero {
+      background: linear-gradient(135deg, #173d2b, #286344);
+      color: white;
+      text-align: center;
+      padding: 75px 20px 85px;
+    }
+
+    .hero .tag {
+      display: inline-block;
+      background: rgba(255,255,255,.13);
+      padding: 7px 17px;
+      border-radius: 30px;
+      font-size: 13px;
+      margin-bottom: 20px;
+    }
+
+    .hero h1 {
+      font-size: clamp(34px, 6vw, 52px);
+      line-height: 1.2;
+      margin-bottom: 16px;
+    }
+
+    .hero p {
+      max-width: 650px;
+      margin: auto;
+      color: #dcefe1;
+      font-size: 16px;
+    }
+
+    .container {
+      max-width: 1000px;
+      margin: -35px auto 60px;
+      padding: 0 20px;
+      position: relative;
+    }
+
+    .policy-card {
+      background: white;
+      padding: 45px;
+      border-radius: 18px;
+      box-shadow: 0 8px 35px rgba(0,0,0,.06);
+    }
+
+    .updated {
+      color: #728075;
+      font-size: 13px;
+      margin-bottom: 28px;
+    }
+
+    .intro {
+      background: #eff7f0;
+      border-left: 4px solid #286344;
+      padding: 18px 20px;
+      border-radius: 7px;
+      margin-bottom: 30px;
+    }
+
+    section {
+      margin-bottom: 30px;
+      scroll-margin-top: 25px;
+    }
+
+    section h2 {
+      color: #173d2b;
+      font-size: 21px;
+      margin-bottom: 10px;
+    }
+
+    section p {
+      margin-bottom: 12px;
+      color: #526056;
+    }
+
+    ul {
+      padding-left: 23px;
+      color: #526056;
+    }
+
+    li {
+      margin-bottom: 7px;
+    }
+
+    .contact {
+      background: #173d2b;
+      color: white;
+      padding: 28px;
+      border-radius: 13px;
+      margin-top: 35px;
+    }
+
+    .contact h2 {
+      color: white;
+    }
+
+    .contact p {
+      color: #dcefe1;
+    }
+
+    .contact a {
+      color: #a8e6b8;
+      font-weight: bold;
+      text-decoration: none;
+      overflow-wrap: anywhere;
+    }
+
+    footer {
+      text-align: center;
+      padding: 28px 15px;
+      color: #728075;
+      font-size: 13px;
+    }
+
+    @media(max-width: 650px) {
+      header {
+        padding: 18px 5%;
+      }
+
+      nav {
+        width: 100%;
+      }
+
+      nav a {
+        margin: 0 15px 0 0;
+        font-size: 13px;
+      }
+
+      .hero {
+        padding: 60px 18px 70px;
+      }
+
+      .container {
+        padding: 0 12px;
+      }
+
+      .policy-card {
+        padding: 25px 19px;
+      }
+
+      section h2 {
+        font-size: 19px;
+      }
+    }
+  </style>
+</head>
+
+<body>
+
+<header>
+  <div class="brand">🍽️ Food <span>Preorder</span></div>
+
+  <nav>
+    <a href="#about">About</a>
+    <a href="#information">Information</a>
+    <a href="#security">Security</a>
+    <a href="#contact">Contact</a>
+  </nav>
+</header>
+
+<div class="hero">
+  <div class="tag">YOUR PRIVACY MATTERS</div>
+  <h1>Privacy Policy</h1>
+  <p>
+    Good food should not come with unnecessary waiting.
+    We are committed to protecting your privacy while
+    making food preordering easier and more convenient.
+  </p>
+</div>
+
+<main class="container">
+  <div class="policy-card">
+
+    <p class="updated">
+      Effective Date: November 29, 2026
+      <br>
+      Last Updated: November 29, 2026
+    </p>
+
+    <div class="intro">
+      Welcome to <strong>Food Preorder</strong>.
+      This Privacy Policy explains how our application
+      collects, uses, stores, and shares information
+      when you use our services.
+    </div>
+
+    <section id="about">
+      <h2>1. About Food Preorder</h2>
+      <p>
+        Food Preorder is a food preordering platform
+        designed to reduce waiting times for customers
+        and help restaurants manage incoming food orders.
+      </p>
+      <p>
+        Our goal is to provide a convenient experience
+        where customers can place orders in advance and
+        restaurants can prepare them more efficiently.
+      </p>
+    </section>
+
+    <section id="information">
+      <h2>2. Information We Collect</h2>
+      <p>
+        Depending on the features you use, we may collect
+        the following types of information:
+      </p>
+      <ul>
+        <li>
+          <strong>Account information:</strong>
+          Name, email address, and account details
+          received through Google Sign-In.
+        </li>
+        <li>
+          <strong>Order information:</strong>
+          Food selections, order details, order history,
+          and order status.
+        </li>
+        <li>
+          <strong>Payment information:</strong>
+          Information necessary to process online
+          payments or record offline payment status.
+        </li>
+        <li>
+          <strong>Notification information:</strong>
+          Device or notification identifiers needed
+          to deliver order updates, where applicable.
+        </li>
+        <li>
+          <strong>Technical information:</strong>
+          Device and application information that may
+          be collected for app functionality and
+          troubleshooting.
+        </li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>3. Google Sign-In</h2>
+      <p>
+        Food Preorder provides Google Sign-In as an
+        account authentication option.
+      </p>
+      <p>
+        When you sign in using Google, we may receive
+        information that you authorize Google to share,
+        such as your name, email address, and basic
+        profile information.
+      </p>
+      <p>
+        We use this information to authenticate users,
+        create or manage accounts, and provide access
+        to application features.
+      </p>
+      <p>
+        Google's use of information is governed by
+        Google's own Privacy Policy.
+      </p>
+    </section>
+
+    <section>
+      <h2>4. How We Use Your Information</h2>
+      <p>We may use your information to:</p>
+      <ul>
+        <li>Create and manage user accounts.</li>
+        <li>Allow customers to preorder food.</li>
+        <li>Send order confirmations and notifications.</li>
+        <li>Maintain order history and order status.</li>
+        <li>Facilitate online and offline payments.</li>
+        <li>Help restaurants receive and manage orders.</li>
+        <li>Improve application performance and features.</li>
+        <li>Respond to customer support requests.</li>
+        <li>Protect the platform against misuse and fraud.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>5. Food Orders and Restaurant Information</h2>
+      <p>
+        When you place an order through Food Preorder,
+        relevant information such as your order details,
+        selected food items, and necessary customer
+        information may be shared with the selected
+        restaurant.
+      </p>
+      <p>
+        This sharing allows restaurants to receive,
+        prepare, and manage customer preorders.
+      </p>
+      <p>
+        Restaurants are responsible for preparing and
+        fulfilling their respective orders.
+      </p>
+    </section>
+
+    <section>
+      <h2>6. Payments</h2>
+      <p>
+        Food Preorder supports online and offline
+        payment options, depending on the availability
+        of payment methods.
+      </p>
+      <p>
+        Online payments may be processed through
+        third-party payment service providers.
+        Payment information may be handled by those
+        providers according to their privacy policies.
+      </p>
+      <p>
+        For offline payments, relevant order and
+        payment-status information may be recorded
+        to manage the transaction.
+      </p>
+      <p>
+        Please refer to the applicable payment
+        provider's privacy policy for details about
+        its processing of payment information.
+      </p>
+    </section>
+
+    <section>
+      <h2>7. Notifications</h2>
+      <p>
+        Food Preorder may send notifications relating
+        to order confirmations, order status, updates,
+        and other important application information.
+      </p>
+      <p>
+        You can manage notification permissions through
+        your Android device settings.
+      </p>
+    </section>
+
+    <section>
+      <h2>8. Information Sharing</h2>
+      <p>
+        We do not sell your personal information.
+        We may share relevant information in the
+        following situations:
+      </p>
+      <ul>
+        <li>With restaurants to fulfill your food orders.</li>
+        <li>
+          With payment providers to facilitate
+          transactions.
+        </li>
+        <li>
+          With service providers that help operate
+          and maintain the application.
+        </li>
+        <li>
+          When required by applicable laws or
+          lawful government requests.
+        </li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>9. Data Storage and Retention</h2>
+      <p>
+        We retain personal information only for as
+        long as reasonably necessary to provide our
+        services, maintain order records, resolve
+        disputes, and meet applicable legal obligations.
+      </p>
+      <p>
+        Retention periods may vary depending on the
+        type of information and its purpose.
+      </p>
+    </section>
+
+    <section id="security">
+      <h2>10. Data Security</h2>
+      <p>
+        We take reasonable technical and organizational
+        measures to protect personal information against
+        unauthorized access, disclosure, alteration,
+        and destruction.
+      </p>
+      <p>
+        However, no method of electronic storage or
+        internet transmission can be guaranteed to
+        be completely secure.
+      </p>
+    </section>
+
+    <section>
+      <h2>11. Your Privacy Rights and Data Deletion</h2>
+      <p>
+        Depending on applicable law, you may have
+        the right to request access to, correction of,
+        or deletion of your personal information.
+      </p>
+      <p>
+        You can contact us at the email address below
+        to submit a privacy or data-deletion request.
+      </p>
+      <p>
+        We may retain certain information where
+        necessary to meet legal obligations or
+        resolve legitimate disputes.
+      </p>
+    </section>
+
+    <section>
+      <h2>12. Children's Privacy</h2>
+      <p>
+        Food Preorder is not knowingly intended to
+        collect personal information from children
+        without appropriate authorization.
+      </p>
+      <p>
+        If you believe a child has provided personal
+        information to us without appropriate
+        authorization, please contact us.
+      </p>
+    </section>
+
+    <section>
+      <h2>13. Third-Party Services</h2>
+      <p>
+        Our application may rely on third-party
+        services such as Google authentication,
+        payment providers, hosting services, and
+        notification services.
+      </p>
+      <p>
+        These services may process information
+        according to their own privacy policies
+        and applicable terms.
+      </p>
+    </section>
+
+    <section>
+      <h2>14. Changes to This Privacy Policy</h2>
+      <p>
+        We may update this Privacy Policy as Food
+        Preorder grows and introduces new features
+        and services.
+      </p>
+      <p>
+        Any updated version will be published on
+        this page with a revised effective date.
+      </p>
+      <p>
+        We encourage users to review this page
+        periodically.
+      </p>
+    </section>
+
+    <section id="contact" class="contact">
+      <h2>15. Contact Us</h2>
+      <p>
+        If you have questions, concerns, or requests
+        regarding this Privacy Policy or your personal
+        information, please contact our team.
+      </p>
+      <p>
+        <strong>App Name:</strong> Food Preorder
+      </p>
+      <p>
+        <strong>Developer:</strong> Food Preorder Team
+      </p>
+      <p>
+        <strong>Platform:</strong> Android
+      </p>
+      <p>
+        <strong>Email:</strong>
+        <a href="mailto:va6654403@gmail.com">
+          va6654403@gmail.com
+        </a>
+      </p>
+    </section>
+
+  </div>
+</main>
+
+<footer>
+  © 2026 Food Preorder. All rights reserved.
+  <br>
+  Made to make food ordering easier.
+</footer>
+
+</body>
+</html>
