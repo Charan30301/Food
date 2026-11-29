@@ -99,6 +99,68 @@
             font-size: 17px;
         }
 
+        .back-rest-btn {
+            flex: 0 0 auto;
+            height: 44px;
+            padding: 0 13px;
+            border-radius: 999px;
+            background: rgba(255, 255, 255, 0.94);
+            border: 1px solid var(--gold-border);
+            color: var(--espresso);
+            text-decoration: none;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 5px;
+            font-weight: 800;
+            font-size: 0.84rem;
+            white-space: nowrap;
+            box-shadow: 0 3px 10px rgba(80, 60, 25, 0.06);
+            transition: transform 0.15s ease, background 0.2s ease;
+        }
+        .back-rest-btn:active {
+            transform: scale(0.95);
+            background: var(--cream);
+        }
+        @media (max-width: 600px) {
+            header {
+                padding: 0.6rem 0.75rem !important;
+            }
+            .top-bar {
+                gap: 7px !important;
+            }
+            .back-rest-btn {
+                width: 40px !important;
+                height: 40px !important;
+                min-width: 40px !important;
+                padding: 0 !important;
+                font-size: 1.15rem !important;
+            }
+            .back-rest-label {
+                display: none !important;
+            }
+            .search-input {
+                height: 40px !important;
+                min-height: 40px !important;
+                padding: 0 12px 0 35px !important;
+                font-size: 14px !important;
+            }
+            .search-icon {
+                left: 11px !important;
+                font-size: 15px !important;
+            }
+            .profile-btn {
+                flex: 0 0 40px !important;
+                width: 40px !important;
+                height: 40px !important;
+                min-width: 40px !important;
+                min-height: 40px !important;
+            }
+            .profile-btn::before {
+                font-size: 16px !important;
+            }
+        }
+
         .profile-btn {
             flex: 0 0 44px !important;
             width: 44px !important;
@@ -628,7 +690,9 @@
 
     <header>
         <div class="top-bar">
-            <a href="/restaurants" style="text-decoration:none; background:#fff; border:1px solid var(--gold-border); color:var(--espresso); padding:0 12px; height:44px; border-radius:999px; display:inline-flex; align-items:center; font-weight:800; font-size:0.84rem; white-space:nowrap; flex-shrink:0;">← Restaurants</a>
+            <a href="/restaurants" class="back-rest-btn" title="Back to Restaurants" aria-label="Back to Restaurants">
+                <span>←</span><span class="back-rest-label">Restaurants</span>
+            </a>
             <div class="search-container">
                 <span class="search-icon">🔍</span>
                 <input type="text" id="searchInput" class="search-input" placeholder="Search in {{ restaurant.name }}...">
