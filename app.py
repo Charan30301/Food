@@ -6,7 +6,7 @@ import hashlib
 import importlib
 from urllib.parse import urlencode
 from urllib.request import urlopen
-from datetime import timezone
+from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 from flask import Flask, render_template, request, jsonify, session, redirect, url_for
 from werkzeug.security import generate_password_hash, check_password_hash
@@ -1814,10 +1814,17 @@ def admin_update_order_status():
         token = order_row["daily_order_number"]
         is_partial = (order_row["payment_status"] == "partial")
         due_amt = order_row["counter_due_amount"]
+        pickup_by = (datetime.now(IST) + timedelta(minutes=5)).strftime("%I:%M %p")
         prepared_msg = (
-            ("Food Prepared — Pay Balance!", f"Token #{token} is prepared! Pay remaining ₹{due_amt:.2f} at counter for delivery.")
+            (
+                "Food Prepared — Pay Balance & Collect Fast!",
+                f"Token #{token} is ready! Pay remaining ₹{due_amt:.2f} at counter and collect before {pickup_by} (within 5 mins) or the food may get cold."
+            )
             if is_partial else
-            ("Food Ready!", f"Token #{token} is prepared and packed!")
+            (
+                "Order Ready for Delivery — Collect Within 5 Mins!",
+                f"Token #{token} is hot & ready! Please collect before {pickup_by} (within 5 mins) for the best food experience, otherwise the food may get cold."
+            )
         )
         status_messages = {
             "accepted": ("Order Accepted!", f"Token #{token} has been accepted by the kitchen."),
