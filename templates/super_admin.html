@@ -80,95 +80,20 @@
             gap: 8px;
         }
         .section-head h2 { font-size: 1rem; font-weight: 800; }
-        .tax-blocks-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
-            gap: 14px;
-            margin-top: 8px;
-        }
-        .tax-mode-block {
-            background: #fffdf8;
-            border: 1.5px solid var(--card-border);
-            border-radius: 14px;
-            padding: 0.95rem;
+        .tax-row {
             display: flex;
-            flex-direction: column;
-            gap: 10px;
-        }
-        .tax-mode-block.partial-block { border-top: 4px solid #8b5cf6; }
-        .tax-mode-block.complete-block { border-top: 4px solid #18a878; }
-        .tax-mode-header {
-            display: flex;
-            justify-content: space-between;
             align-items: center;
-            gap: 8px;
+            gap: 10px;
             flex-wrap: wrap;
         }
-        .tax-mode-header h3 { font-size: 0.94rem; font-weight: 800; color: var(--text-main); }
-        .tax-slab-list {
-            display: flex;
-            flex-direction: column;
-            gap: 8px;
-        }
-        .tax-slab-row {
-            display: grid;
-            grid-template-columns: 1fr 1fr 1.15fr 0.95fr auto;
-            gap: 6px;
-            align-items: center;
-            background: #faf5e8;
-            border: 1px solid #e7dfcd;
-            border-radius: 10px;
-            padding: 7px;
-        }
-        @media (max-width: 540px) {
-            .tax-slab-row {
-                grid-template-columns: 1fr 1fr;
-            }
-            .tax-slab-row .slab-del-btn {
-                grid-column: span 2;
-            }
-        }
-        .slab-field-wrap {
-            display: flex;
-            flex-direction: column;
-            gap: 2px;
-        }
-        .slab-field-wrap span {
-            font-size: 0.66rem;
-            font-weight: 700;
-            color: var(--text-muted);
-            text-transform: uppercase;
-        }
-        .slab-input, .slab-select {
-            width: 100%;
-            padding: 0.45rem 0.5rem;
+        .tax-input {
+            width: 120px;
+            padding: 0.55rem 0.75rem;
             border: 1px solid var(--card-border);
-            border-radius: 8px;
-            background: #fff;
-            font-size: 0.85rem;
-            font-weight: 700;
-            color: var(--text-main);
-        }
-        .btn-add-slab {
+            border-radius: 10px;
             background: #fffaf0;
-            color: var(--primary-dark);
-            border: 1px dashed var(--primary);
-            padding: 0.42rem 0.75rem;
-            border-radius: 8px;
-            font-size: 0.76rem;
-            font-weight: 800;
-            cursor: pointer;
-        }
-        .slab-del-btn {
-            background: #fff1ef;
-            color: #c53d3d;
-            border: 1px solid #e3aaa4;
-            border-radius: 8px;
-            padding: 0.45rem 0.6rem;
-            font-size: 0.78rem;
-            font-weight: 800;
-            cursor: pointer;
-            align-self: end;
+            font-size: 0.95rem;
+            font-weight: 700;
         }
         .rest-grid {
             display: grid;
@@ -260,43 +185,19 @@
     </header>
 
     <div class="container">
-        <!-- GLOBAL TAX LIMITS & SLAB SETTER (SUPER ADMIN ONLY - FIRST MODULE) -->
+        <!-- GLOBAL DIGITAL SERVICE TAX (SUPER ADMIN ONLY) -->
         <div class="card-box">
             <div class="section-head">
-                <h2>💰 Tax Limits &amp; Range Setter (All Restaurants)</h2>
-                <div style="display:flex; align-items:center; gap:8px;">
-                    <span id="taxSavedMsg" style="font-size:0.82rem; color:var(--success); font-weight:800;"></span>
-                    <button class="btn-gold" onclick="saveGlobalTax()">Save All Tax Rules</button>
-                </div>
+                <h2>💰 Global Digital Service Tax (Applies to All Restaurants)</h2>
             </div>
-            <p style="font-size:0.81rem; color:var(--text-muted); margin-bottom:0.65rem; line-height:1.45;">
-                Configure amount ranges (checked against the <strong>full base food bill</strong>) and choose <strong>Percentage (%)</strong> or <strong>Flat (₹)</strong> tax for each payment mode. Orders above the highest range automatically use the highest range's tax.
+            <p style="font-size:0.82rem; color:var(--text-muted); margin-bottom:0.75rem;">
+                This percentage applies uniformly across all restaurants for full online payments. Individual restaurant admins cannot edit this.
             </p>
-
-            <div class="tax-blocks-grid">
-                <!-- BLOCK 1: PARTIAL PAYMENT MODE -->
-                <div class="tax-mode-block partial-block">
-                    <div class="tax-mode-header">
-                        <h3>🧾 Partial Payment (20% Online + Counter)</h3>
-                        <button type="button" class="btn-add-slab" onclick="addTaxSlabRow('partial')">+ Add Range</button>
-                    </div>
-                    <p style="font-size:0.75rem; color:var(--text-muted);">
-                        Replaces the fixed ₹5 charge. Collected online together with the 20% advance.
-                    </p>
-                    <div class="tax-slab-list" id="partialSlabsContainer"></div>
-                </div>
-
-                <!-- BLOCK 2: COMPLETE PAYMENT MODE -->
-                <div class="tax-mode-block complete-block">
-                    <div class="tax-mode-header">
-                        <h3>📱 Complete Payment (100% Online)</h3>
-                        <button type="button" class="btn-add-slab" onclick="addTaxSlabRow('complete')">+ Add Range</button>
-                    </div>
-                    <p style="font-size:0.75rem; color:var(--text-muted);">
-                        Applied on the full food bill when the customer pays 100% online.
-                    </p>
-                    <div class="tax-slab-list" id="completeSlabsContainer"></div>
-                </div>
+            <div class="tax-row">
+                <input type="number" step="0.1" min="0" max="50" id="globalTaxInput" class="tax-input" placeholder="5.0">
+                <span style="font-weight:800;">%</span>
+                <button class="btn-gold" onclick="saveGlobalTax()">Save Tax Rate</button>
+                <span id="taxSavedMsg" style="font-size:0.82rem; color:var(--success); font-weight:700;"></span>
             </div>
         </div>
 
@@ -332,6 +233,14 @@
                 <div class="form-field">
                     <label>Restaurant Reception / Chef Login Password *</label>
                     <input type="text" id="restPassInput" name="password" class="form-input" placeholder="Enter login password for this restaurant">
+                </div>
+                <div class="form-field">
+                    <label>Razorpay Linked Account ID (Route Weekly Settlement)</label>
+                    <input type="text" id="restRzpAccInput" name="razorpay_account_id" class="form-input" placeholder="acc_xxxxxxxxxxxxxx (optional)">
+                </div>
+                <div class="form-field">
+                    <label>Platform Commission (%)</label>
+                    <input type="number" step="0.01" min="0" max="100" id="restCommInput" name="commission_percent" class="form-input" value="10.00" placeholder="10.00">
                 </div>
                 <div class="form-field">
                     <label>Short Description</label>
@@ -375,8 +284,6 @@
 
     <script>
         let cachedRestaurants = [];
-        let partialSlabs = [];
-        let completeSlabs = [];
 
         if (window.history && window.history.replaceState) {
             window.history.replaceState({}, document.title, "/super-admin");
@@ -388,75 +295,6 @@
             }
         });
 
-        function renderSlabList(mode) {
-            const list = mode === 'partial' ? partialSlabs : completeSlabs;
-            const container = document.getElementById(mode === 'partial' ? 'partialSlabsContainer' : 'completeSlabsContainer');
-            if (!list.length) {
-                container.innerHTML = '<div style="font-size:0.78rem; color:var(--text-muted); padding:6px;">No ranges added. Click "+ Add Range".</div>';
-                return;
-            }
-            container.innerHTML = list.map((s, idx) => `
-                <div class="tax-slab-row">
-                    <div class="slab-field-wrap">
-                        <span>Min Bill (₹)</span>
-                        <input type="number" step="0.01" min="0" class="slab-input" value="${s.min}" onchange="updateSlabField('${mode}', ${idx}, 'min', this.value)">
-                    </div>
-                    <div class="slab-field-wrap">
-                        <span>Max Bill (₹)</span>
-                        <input type="number" step="0.01" min="0" class="slab-input" value="${s.max}" onchange="updateSlabField('${mode}', ${idx}, 'max', this.value)">
-                    </div>
-                    <div class="slab-field-wrap">
-                        <span>Tax Mode</span>
-                        <select class="slab-select" onchange="updateSlabField('${mode}', ${idx}, 'type', this.value)">
-                            <option value="percent" ${s.type === 'percent' ? 'selected' : ''}>Percentage (%)</option>
-                            <option value="flat" ${s.type === 'flat' ? 'selected' : ''}>Flat (₹)</option>
-                        </select>
-                    </div>
-                    <div class="slab-field-wrap">
-                        <span>${s.type === 'flat' ? 'Flat (₹)' : 'Tax (%)'}</span>
-                        <input type="number" step="0.01" min="0" class="slab-input" value="${s.value}" onchange="updateSlabField('${mode}', ${idx}, 'value', this.value)">
-                    </div>
-                    <button type="button" class="slab-del-btn" onclick="removeTaxSlabRow('${mode}', ${idx})" title="Remove Range">✕</button>
-                </div>
-            `).join('');
-        }
-
-        function addTaxSlabRow(mode) {
-            const list = mode === 'partial' ? partialSlabs : completeSlabs;
-            const lastMax = list.length ? Number(list[list.length - 1].max || 0) : 0;
-            const nextMin = list.length ? Math.round((lastMax + 1) * 100) / 100 : 0;
-            const nextMax = nextMin + 500;
-            list.push({
-                min: nextMin,
-                max: nextMax,
-                type: mode === 'partial' ? 'flat' : 'percent',
-                value: mode === 'partial' ? 5 : 5
-            });
-            renderSlabList(mode);
-        }
-
-        function updateSlabField(mode, idx, field, rawVal) {
-            const list = mode === 'partial' ? partialSlabs : completeSlabs;
-            if (!list[idx]) return;
-            if (field === 'type') {
-                list[idx].type = rawVal === 'flat' ? 'flat' : 'percent';
-                renderSlabList(mode);
-            } else {
-                const num = Math.max(0, parseFloat(rawVal) || 0);
-                list[idx][field] = num;
-            }
-        }
-
-        function removeTaxSlabRow(mode, idx) {
-            const list = mode === 'partial' ? partialSlabs : completeSlabs;
-            if (list.length <= 1) {
-                alert("At least one range must remain in each payment mode.");
-                return;
-            }
-            list.splice(idx, 1);
-            renderSlabList(mode);
-        }
-
         async function loadSuperAdminData() {
             const res = await fetch("/api/super-admin/restaurants", { cache: "no-store" });
             if (!res.ok) {
@@ -465,15 +303,7 @@
             }
             const data = await res.json();
             cachedRestaurants = data.restaurants || [];
-            const slabs = data.tax_slabs || {};
-            partialSlabs = Array.isArray(slabs.partial) && slabs.partial.length
-                ? slabs.partial
-                : [{ min: 0, max: 999999, type: "flat", value: 5 }];
-            completeSlabs = Array.isArray(slabs.complete) && slabs.complete.length
-                ? slabs.complete
-                : [{ min: 0, max: 999999, type: "percent", value: data.service_tax_percent !== undefined ? data.service_tax_percent : 5.0 }];
-            renderSlabList('partial');
-            renderSlabList('complete');
+            document.getElementById("globalTaxInput").value = data.service_tax_percent !== undefined ? data.service_tax_percent : 5.0;
             renderRestaurants();
         }
 
@@ -496,6 +326,9 @@
                             <div style="font-size:0.76rem; font-weight:700; margin-top:3px;">
                                 ${r.is_active ? '🟢 Visible' : '🔴 Disabled'} · ${r.kitchen_open ? 'Kitchen OPEN' : 'Kitchen CLOSED'} · Orders: ${r.total_orders || 0}
                             </div>
+                            <div style="font-size:0.74rem; color:#5a4d36; font-weight:600; margin-top:2px;">
+                                ${r.razorpay_account_id ? `🏦 Route: <code>${r.razorpay_account_id}</code> (${r.commission_percent ?? 10}% comm.)` : '⚠️ Route Linked Account not set'}
+                            </div>
                         </div>
                     </div>
                     <div class="rest-actions">
@@ -507,34 +340,20 @@
         }
 
         async function saveGlobalTax() {
-            for (const [label, list] of [["Partial Payment", partialSlabs], ["Complete Payment", completeSlabs]]) {
-                for (let i = 0; i < list.length; i++) {
-                    if (Number(list[i].max) < Number(list[i].min)) {
-                        return alert(`${label} Range #${i + 1}: Max amount cannot be less than Min amount.`);
-                    }
-                }
-            }
+            const val = parseFloat(document.getElementById("globalTaxInput").value);
+            if (isNaN(val) || val < 0) return alert("Enter a valid percentage");
             const res = await fetch("/api/admin/settings/service-tax", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                    partial_slabs: partialSlabs,
-                    complete_slabs: completeSlabs
-                })
+                body: JSON.stringify({ service_tax_percent: val })
             });
             const data = await res.json();
             if (data.success) {
-                if (data.tax_slabs) {
-                    partialSlabs = data.tax_slabs.partial || partialSlabs;
-                    completeSlabs = data.tax_slabs.complete || completeSlabs;
-                    renderSlabList('partial');
-                    renderSlabList('complete');
-                }
                 const msg = document.getElementById("taxSavedMsg");
-                msg.textContent = "✓ Tax rules saved!";
-                setTimeout(() => msg.textContent = "", 2800);
+                msg.textContent = "✓ Saved!";
+                setTimeout(() => msg.textContent = "", 2500);
             } else {
-                alert(data.error || "Failed to update tax rules");
+                alert(data.error || "Failed to update tax");
             }
         }
 
@@ -546,6 +365,8 @@
             document.getElementById("restPassInput").value = "";
             document.getElementById("restPassInput").required = true;
             document.getElementById("restPassInput").placeholder = "Set password for this restaurant";
+            document.getElementById("restRzpAccInput").value = "";
+            document.getElementById("restCommInput").value = "10.00";
             document.getElementById("restDescInput").value = "";
             document.getElementById("restUrlInput").value = "";
             document.getElementById("restActiveSelect").value = "true";
@@ -562,6 +383,8 @@
             document.getElementById("restPassInput").value = "";
             document.getElementById("restPassInput").required = false;
             document.getElementById("restPassInput").placeholder = "Leave blank to keep existing password";
+            document.getElementById("restRzpAccInput").value = r.razorpay_account_id || "";
+            document.getElementById("restCommInput").value = r.commission_percent !== undefined ? r.commission_percent : 10.00;
             document.getElementById("restDescInput").value = r.description || "";
             document.getElementById("restUrlInput").value = r.photo_url || "";
             document.getElementById("restActiveSelect").value = r.is_active ? "true" : "false";
