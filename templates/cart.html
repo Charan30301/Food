@@ -503,7 +503,7 @@
                 <div class="pay-choice-icon">🧾</div>
                 <div class="pay-choice-info">
                     <h4>Pay 20% Online + Rest at Counter</h4>
-                    <span>Pay 20% now via Razorpay to confirm &amp; send to kitchen. Pay remaining 80% + ₹5 extra charge at counter anytime before pickup. <em>(No refund on cancellation of partial orders.)</em></span>
+                    <span id="counterDescLabel">Pay 20% advance + tax now via Razorpay to confirm &amp; send to kitchen. Pay remaining 80% at counter anytime before pickup. <em>(No refund on cancellation of partial orders.)</em></span>
                     <strong style="color:var(--gold-dark); display:block; margin-top:4px;" id="counterPayLabel">Pay Now: ₹0 | Counter: ₹0</strong>
                 </div>
             </button>
@@ -511,7 +511,7 @@
                 <div class="pay-choice-icon">📱</div>
                 <div class="pay-choice-info">
                     <h4>Pay Full Online (100%)</h4>
-                    <span>Complete online payment via Razorpay (+<span id="serviceTaxPercentLabel">5.0</span>% Service Tax).</span>
+                    <span id="onlineDescLabel">Complete online payment via Razorpay (+<span id="serviceTaxPercentLabel">5.0</span>% Service Tax).</span>
                     <strong style="color:#047857; display:block; margin-top:4px;" id="onlinePayLabel">₹0.00</strong>
                 </div>
             </button>
@@ -549,7 +549,56 @@
     let orderState = "cart";
     let selectedOrderType = "dine_in";
     let serviceTaxPercent = 5.0;
+    let taxSlabsConfig = {
+        partial: [{ min: 0, max: 999999, type: "flat", value: 5 }],
+        complete: [{ min: 0, max: 999999, type: "percent", value: 5 }]
+    };
     let dialogCallback = null;
+
+    function computeSlabTaxClient(baseAmt, mode) {
+        const amt = Math.max(0, Number(baseAmt || 0));
+        const list = (taxSlabsConfig && Array.isArray(taxSlabsConfig[mode]) && taxSlabsConfig[mode].length)
+            ? taxSlabsConfig[mode]
+            : (mode === 'partial'
+                ? [{ min: 0, max: 999999, type: "flat", value: 5 }]
+                : [{ min: 0, max: 999999, type: "percent", value: serviceTaxPercent }]);
+
+        let matched = null;
+        for (const s of list) {
+            if (amt >= Number(s.min) && amt <= Number(s.max)) {
+                matched = s;
+                break;
+            }
+        }
+        if (!matched) {
+            let highest = list[0];
+            for (const s of list) {
+                if (Number(s.max) > Number(highest.max) || (Number(s.max) === Number(highest.max) && Number(s.min) > Number(highest.min))) {
+                    highest = s;
+                }
+            }
+            if (amt > Number(highest.max)) {
+                matched = highest;
+            } else {
+                const lower = list.filter(s => Number(s.min) <= amt);
+                matched = lower.length ? lower[lower.length - 1] : highest;
+            }
+        }
+
+        const val = Number(matched.value || 0);
+        if (matched.type === 'flat') {
+            return {
+                taxAmount: Number(val.toFixed(2)),
+                label: `₹${val.toFixed(2)} flat tax`
+            };
+        } else {
+            const taxVal = Number((amt * (val / 100.0)).toFixed(2));
+            return {
+                taxAmount: taxVal,
+                label: `${val}% service tax (₹${taxVal.toFixed(2)})`
+            };
+        }
+    }
 
     function selectOrderType(type) {
         selectedOrderType = type;
@@ -621,6 +670,9 @@
                 const statusData = await statusRes.json();
                 if (statusData.service_tax_percent !== undefined) {
                     serviceTaxPercent = Number(statusData.service_tax_percent);
+                }
+                if (statusData.tax_slabs) {
+                    taxSlabsConfig = statusData.tax_slabs;
                 }
                 if (statusData.alert && statusData.status === 'cancelled') {
                     const overlay = document.getElementById('cartLoadingOverlay');
@@ -716,17 +768,19 @@
             ? Number(currentActiveOrder.base_amount)
             : (cartTotal > 0 ? cartTotal : (currentActiveOrder ? Number(currentActiveOrder.total_amount) : 0));
 
-        const taxVal = Number((baseAmt * (serviceTaxPercent / 100.0)).toFixed(2));
-        const onlineTotal = (baseAmt + taxVal).toFixed(2);
+        const completeTax = computeSlabTaxClient(baseAmt, 'complete');
+        const onlineTotal = (baseAmt + completeTax.taxAmount).toFixed(2);
 
+        const partialTax = computeSlabTaxClient(baseAmt, 'partial');
         const advance20 = Math.round(baseAmt * 0.20);
-        const remaining80 = Math.round(baseAmt * 0.80);
-        const counterBalance = remaining80 + 5;
+        const payNowPartial = (advance20 + partialTax.taxAmount).toFixed(2);
+        const remaining80 = Math.max(0, baseAmt - advance20).toFixed(2);
 
         document.getElementById("choiceModalAmountLabel").textContent = `₹${baseAmt.toFixed(2)}`;
-        document.getElementById("serviceTaxPercentLabel").textContent = serviceTaxPercent;
-        
-        document.getElementById("counterPayLabel").textContent = `Pay Now (20%): ₹${advance20} • Counter (80% + ₹5): ₹${counterBalance}`;
+        document.getElementById("onlineDescLabel").innerHTML = `Complete online payment via Razorpay (+${completeTax.label}).`;
+        document.getElementById("counterDescLabel").innerHTML = `Pay 20% advance (₹${advance20}) + ${partialTax.label} online now via Razorpay. Pay remaining 80% (₹${remaining80}) at counter before pickup. <em>(No refund on cancellation of partial orders.)</em>`;
+
+        document.getElementById("counterPayLabel").textContent = `Pay Online Now: ₹${payNowPartial} • Counter Due: ₹${remaining80}`;
         document.getElementById("onlinePayLabel").textContent = `Total: ₹${onlineTotal}`;
 
         document.getElementById("paymentMethodModal").classList.add("open");
@@ -898,6 +952,9 @@
             if (data.service_tax_percent !== undefined) {
                 serviceTaxPercent = Number(data.service_tax_percent);
             }
+            if (data.tax_slabs) {
+                taxSlabsConfig = data.tax_slabs;
+            }
 
             if (data.alert && data.status === 'cancelled') {
                 await handleKitchenCancellation(data);
@@ -989,12 +1046,15 @@
             ? Number(orderData.base_amount)
             : Number(orderData.total_amount);
         const isPartialCounter = (orderData.payment_method === 'counter');
-        const taxVal = Number((baseAmt * (serviceTaxPercent / 100.0)).toFixed(2));
+        const completeTax = computeSlabTaxClient(baseAmt, 'complete');
+        const partialTax = computeSlabTaxClient(baseAmt, 'partial');
         const payableNow = isPartialCounter
             ? (orderData.advance_amount !== undefined && Number(orderData.advance_amount) > 0
                 ? Number(orderData.advance_amount)
-                : Math.round(baseAmt * 0.20))
-            : (baseAmt + taxVal);
+                : Number((Math.round(baseAmt * 0.20) + partialTax.taxAmount).toFixed(2)))
+            : (orderData.total_amount !== undefined && Number(orderData.total_amount) > 0
+                ? Number(orderData.total_amount)
+                : Number((baseAmt + completeTax.taxAmount).toFixed(2)));
 
         const options = {
             "key": RZP_KEY_ID,

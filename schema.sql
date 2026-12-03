@@ -60,18 +60,6 @@ CREATE TABLE IF NOT EXISTS menu_items (
 ALTER TABLE menu_items ADD COLUMN IF NOT EXISTS restaurant_id INT NOT NULL DEFAULT 1;
 CREATE INDEX IF NOT EXISTS idx_menu_items_restaurant ON menu_items(restaurant_id);
 
--- Seed baseline sample menu items for Restaurant #1
-INSERT INTO menu_items (id, restaurant_id, item_name, category, price, photo_url, is_active) VALUES
-(9, 1, 'Masala Dosa', 'tiffins', 80.00, 'https://images.unsplash.com/photo-1668236543090-82eba5ee5976?w=600&auto=format&fit=crop&q=80', TRUE),
-(12, 1, 'Idli Vada Sambar', 'tiffins', 60.00, 'https://images.unsplash.com/photo-1589301760014-d929f3979dbc?w=600&auto=format&fit=crop&q=80', TRUE),
-(25, 1, 'Veg Manchurian', 'fast food', 140.00, 'https://images.unsplash.com/photo-1525755662778-989d0524087e?w=600&auto=format&fit=crop&q=80', TRUE),
-(31, 1, 'Chicken Burger', 'fast food', 180.00, 'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=600&auto=format&fit=crop&q=80', FALSE),
-(55, 1, 'Special Thali Meal', 'meals', 220.00, 'https://images.unsplash.com/photo-1610057099443-fde8c4d50f91?w=600&auto=format&fit=crop&q=80', TRUE),
-(60, 1, 'Chicken Biryani', 'meals', 260.00, 'https://images.unsplash.com/photo-1563379091339-03b21ab4a4f8?w=600&auto=format&fit=crop&q=80', TRUE)
-ON CONFLICT (id) DO NOTHING;
-
-SELECT setval('menu_items_id_seq', (SELECT COALESCE(MAX(id), 1) FROM menu_items));
-
 -- ==========================================
 -- 3. Active Carts Table (Separate Cart per User + Restaurant)
 -- ==========================================
@@ -149,7 +137,9 @@ INSERT INTO system_settings (key, value)
 VALUES 
     ('kitchen_open', 'true'),
     ('menu_version', '1'),
-    ('service_tax_percent', '5.0')
+    ('service_tax_percent', '5.0'),
+    ('tax_slabs_partial', '[{"min": 0, "max": 999999, "type": "flat", "value": 5.0}]'),
+    ('tax_slabs_complete', '[{"min": 0, "max": 999999, "type": "percent", "value": 5.0}]')
 ON CONFLICT (key) DO NOTHING;
 
 -- ==========================================

@@ -1,4 +1,4 @@
-# Grand Palace Hotel - Food Preordering & Kitchen Management System
+# Yamcha - Food Preordering & Kitchen Management System
 
 A web-based restaurant food preordering and kitchen operations management system built with Flask and PostgreSQL, styled with an embedded luxury champagne gold and ivory theme.
 

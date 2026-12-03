@@ -1267,7 +1267,7 @@
                                 <span class="order-pay-method-badge counter">🧾 20% Paid (₹${paidAdvance})</span>
                             </div>
                             <div class="order-items-box">${itemsHtml}</div>
-                            <div class="order-total-line" style="color:#b92c2c;"><span>Collect (80% + ₹5)</span><span>₹${collectAmt}</span></div>
+                            <div class="order-total-line" style="color:#b92c2c;"><span>Collect (80% Balance)</span><span>₹${collectAmt}</span></div>
                             <button class="btn-counter-complete" onclick="event.stopPropagation(); markCounterPaymentComplete(${order.id}, '${collectAmt}')">✓ Payment Completed</button>
                         `;
                         counterGrid.appendChild(card);

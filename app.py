@@ -307,6 +307,104 @@ def get_setting(key, default="true"):
         return default
 
 
+DEFAULT_PARTIAL_SLABS = [{"min": 0.0, "max": 999999.0, "type": "flat", "value": 5.0}]
+DEFAULT_COMPLETE_SLABS = [{"min": 0.0, "max": 999999.0, "type": "percent", "value": 5.0}]
+
+
+def _sanitize_tax_slabs(raw_slabs, fallback_slabs):
+    if not isinstance(raw_slabs, list) or len(raw_slabs) == 0:
+        return [dict(s) for s in fallback_slabs]
+    cleaned = []
+    for item in raw_slabs:
+        if not isinstance(item, dict):
+            continue
+        try:
+            mn = max(0.0, float(item.get("min", 0)))
+            mx = max(mn, float(item.get("max", mn)))
+            t_type = str(item.get("type", "percent")).strip().lower()
+            if t_type not in ("percent", "flat"):
+                t_type = "percent"
+            val = max(0.0, float(item.get("value", 0)))
+            cleaned.append({
+                "min": round(mn, 2),
+                "max": round(mx, 2),
+                "type": t_type,
+                "value": round(val, 2)
+            })
+        except (TypeError, ValueError):
+            continue
+    if not cleaned:
+        return [dict(s) for s in fallback_slabs]
+    cleaned.sort(key=lambda x: (x["min"], x["max"]))
+    return cleaned
+
+
+def get_tax_slab_config():
+    try:
+        legacy_pct = float(get_setting("service_tax_percent", "5.0"))
+    except (TypeError, ValueError):
+        legacy_pct = 5.0
+
+    default_complete = [{"min": 0.0, "max": 999999.0, "type": "percent", "value": legacy_pct}]
+    raw_partial = get_setting("tax_slabs_partial", "")
+    raw_complete = get_setting("tax_slabs_complete", "")
+
+    try:
+        partial_list = _sanitize_tax_slabs(json.loads(raw_partial), DEFAULT_PARTIAL_SLABS) if raw_partial else [dict(s) for s in DEFAULT_PARTIAL_SLABS]
+    except Exception:
+        partial_list = [dict(s) for s in DEFAULT_PARTIAL_SLABS]
+
+    try:
+        complete_list = _sanitize_tax_slabs(json.loads(raw_complete), default_complete) if raw_complete else default_complete
+    except Exception:
+        complete_list = default_complete
+
+    return {
+        "partial": partial_list,
+        "complete": complete_list
+    }
+
+
+def calculate_slab_tax(base_amount, mode):
+    """
+    mode: 'partial' (counter 20% advance mode) or 'complete' (online 100% mode)
+    Checks full base_amount against configured ranges.
+    If above highest range, uses the highest range's tax rule.
+    Returns (tax_amount, effective_rate_for_db, matched_slab)
+    """
+    amt = max(0.0, round(float(base_amount), 2))
+    cfg = get_tax_slab_config()
+    slabs = cfg["partial"] if mode == "partial" else cfg["complete"]
+    if not slabs:
+        return 0.0, 0.0, {"min": 0.0, "max": 999999.0, "type": "flat", "value": 0.0}
+
+    matched = None
+    for s in slabs:
+        if s["min"] <= amt <= s["max"]:
+            matched = s
+            break
+
+    if matched is None:
+        # Above highest range -> use the highest range (sorted by min, max)
+        highest = max(slabs, key=lambda x: (x["max"], x["min"]))
+        if amt > highest["max"]:
+            matched = highest
+        else:
+            # If falling into a gap between ranges, use the nearest lower/highest slab
+            lower_slabs = [s for s in slabs if s["min"] <= amt]
+            matched = lower_slabs[-1] if lower_slabs else highest
+
+    if matched["type"] == "flat":
+        tax_amt = round(float(matched["value"]), 2)
+        eff_rate = 0.0
+    else:
+        pct = float(matched["value"])
+        tax_amt = round(amt * (pct / 100.0), 2)
+        eff_rate = pct
+
+    return tax_amt, eff_rate, matched
+
+
 def bump_menu_version(restaurant_id=None):
     try:
         with get_db() as conn:
@@ -992,13 +1090,15 @@ def check_active_order():
     user_email = session.get("user_email")
     restaurant_id = _resolve_customer_restaurant_id()
 
+    tax_slabs = get_tax_slab_config()
     if not user_email or not restaurant_id:
         return jsonify({
             "has_active_order": False,
             "alert": False,
             "kitchen_open": True,
             "menu_version": 1,
-            "service_tax_percent": float(get_setting("service_tax_percent", "5.0"))
+            "service_tax_percent": float(get_setting("service_tax_percent", "5.0")),
+            "tax_slabs": tax_slabs
         })
 
     with get_db() as conn:
@@ -1169,7 +1269,8 @@ def check_active_order():
                     "pickup_by_time": order.get("pickup_by_time") or "",
                     "pickup_seconds_left": order.get("pickup_seconds_left", 0) if order["order_status"] == "prepared" else 0,
                     "kitchen_open": kitchen_open,
-                    "menu_version": menu_version
+                    "menu_version": menu_version,
+                    "tax_slabs": tax_slabs
                 })
 
     return jsonify({
@@ -1177,7 +1278,8 @@ def check_active_order():
         "alert": False,
         "kitchen_open": kitchen_open,
         "menu_version": menu_version,
-        "service_tax_percent": tax_rate
+        "service_tax_percent": tax_rate,
+        "tax_slabs": tax_slabs
     })
 
 
@@ -1322,18 +1424,19 @@ def select_payment_method():
             base_amount = round(base_amount, 2)
 
             if method == "online":
-                tax_amount = round(base_amount * (tax_rate / 100.0), 2)
+                tax_amount, eff_rate, matched_slab = calculate_slab_tax(base_amount, "complete")
                 final_total = round(base_amount + tax_amount, 2)
                 advance_amount = final_total
                 counter_due_amount = 0.0
                 counter_fee = 0.0
                 real_gw_id = create_razorpay_order(final_total, order_id)
             else:
-                advance_amount = float(round(base_amount * 0.20))
-                remaining_80 = float(round(base_amount * 0.80))
-                counter_fee = 5.0
-                counter_due_amount = round(remaining_80 + counter_fee, 2)
-                tax_amount = counter_fee
+                tax_amount, eff_rate, matched_slab = calculate_slab_tax(base_amount, "partial")
+                base_20 = float(round(base_amount * 0.20))
+                remaining_80 = round(max(0.0, base_amount - base_20), 2)
+                advance_amount = round(base_20 + tax_amount, 2)
+                counter_fee = tax_amount
+                counter_due_amount = remaining_80
                 final_total = round(advance_amount + counter_due_amount, 2)
                 real_gw_id = create_razorpay_order(advance_amount, order_id)
 
@@ -1352,7 +1455,7 @@ def select_payment_method():
                 WHERE id = %s;
             """, (
                 method, base_amount, final_total, tax_amount,
-                tax_rate if method == "online" else 0.0,
+                eff_rate,
                 advance_amount, counter_due_amount, counter_fee,
                 real_gw_id, order_id
             ))
@@ -1362,7 +1465,9 @@ def select_payment_method():
         "success": True,
         "payment_method": method,
         "base_amount": base_amount,
-        "tax_rate": tax_rate if method == "online" else 0.0,
+        "tax_rate": eff_rate,
+        "tax_type": matched_slab["type"],
+        "tax_value": matched_slab["value"],
         "tax_amount": tax_amount,
         "advance_amount": advance_amount,
         "counter_due_amount": counter_due_amount,
@@ -1953,7 +2058,12 @@ def super_admin_list_restaurants():
             restaurants = cur.fetchall()
 
     tax_rate = float(get_setting("service_tax_percent", "5.0"))
-    return jsonify({"restaurants": restaurants, "service_tax_percent": tax_rate})
+    tax_slabs = get_tax_slab_config()
+    return jsonify({
+        "restaurants": restaurants,
+        "service_tax_percent": tax_rate,
+        "tax_slabs": tax_slabs
+    })
 
 
 @app.route("/api/super-admin/restaurants/save", methods=["POST"])
@@ -2099,18 +2209,54 @@ def admin_service_tax_setting():
             val = float(tax_str)
         except Exception:
             val = 5.0
-        return jsonify({"service_tax_percent": val})
+        return jsonify({
+            "service_tax_percent": val,
+            "tax_slabs": get_tax_slab_config()
+        })
 
-    # Only Super-Admin (master admin) can modify the global service tax
+    # Only Super-Admin (master admin) can modify the global service tax slabs
     if not session.get("is_master_admin"):
         return jsonify({"error": "Unauthorized: Only Super Admin can update Service Tax"}), 401
 
     data = request.get_json() or {}
+    current_cfg = get_tax_slab_config()
+
+    if "partial_slabs" in data or "complete_slabs" in data:
+        new_partial = _sanitize_tax_slabs(data.get("partial_slabs"), current_cfg["partial"]) if "partial_slabs" in data else current_cfg["partial"]
+        new_complete = _sanitize_tax_slabs(data.get("complete_slabs"), current_cfg["complete"]) if "complete_slabs" in data else current_cfg["complete"]
+        first_complete_pct = new_complete[0]["value"] if (new_complete and new_complete[0]["type"] == "percent") else 5.0
+
+        with get_db() as conn:
+            with conn.cursor() as cur:
+                cur.execute("""
+                    INSERT INTO system_settings (key, value)
+                    VALUES ('tax_slabs_partial', %s)
+                    ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value;
+                """, (json.dumps(new_partial),))
+                cur.execute("""
+                    INSERT INTO system_settings (key, value)
+                    VALUES ('tax_slabs_complete', %s)
+                    ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value;
+                """, (json.dumps(new_complete),))
+                cur.execute("""
+                    INSERT INTO system_settings (key, value)
+                    VALUES ('service_tax_percent', %s)
+                    ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value;
+                """, (str(first_complete_pct),))
+                conn.commit()
+
+        return jsonify({
+            "success": True,
+            "tax_slabs": {"partial": new_partial, "complete": new_complete},
+            "service_tax_percent": first_complete_pct
+        })
+
     try:
         new_val = max(0.0, float(data.get("service_tax_percent", 5.0)))
     except Exception:
         return jsonify({"error": "Invalid percentage"}), 400
 
+    updated_complete = [{"min": 0.0, "max": 999999.0, "type": "percent", "value": new_val}]
     with get_db() as conn:
         with conn.cursor() as cur:
             cur.execute("""
@@ -2118,9 +2264,14 @@ def admin_service_tax_setting():
                 VALUES ('service_tax_percent', %s)
                 ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value;
             """, (str(new_val),))
+            cur.execute("""
+                INSERT INTO system_settings (key, value)
+                VALUES ('tax_slabs_complete', %s)
+                ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value;
+            """, (json.dumps(updated_complete),))
             conn.commit()
 
-    return jsonify({"success": True, "service_tax_percent": new_val})
+    return jsonify({"success": True, "service_tax_percent": new_val, "tax_slabs": get_tax_slab_config()})
 
 
 # ==========================================
