@@ -643,6 +643,7 @@
                     <span>🔔 Alert Chime</span>
                     <strong id="soundStatusBadge" style="color:var(--success);">ON</strong>
                 </button>
+                <button class="dropdown-item" onclick="openFinanceSettingsModal()"><span>💳 Packing, Advance &amp; Keys</span></button>
                 <button class="dropdown-item" onclick="openPasswordModal()"><span>🔑 Change Password</span></button>
                 <button class="dropdown-item" onclick="logoutAdmin()" style="color: #ef4444;"><span>🚪 Sign Out</span></button>
             </div>
@@ -813,6 +814,44 @@
             <div class="modal-buttons">
                 <button class="btn-secondary" onclick="closePasswordModal()">Cancel</button>
                 <button class="btn-primary" onclick="saveAdminPassword()">Save Password</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="modal-overlay" id="financeSettingsModal">
+        <div class="modal-box" style="max-width:430px;">
+            <div class="modal-header-row">
+                <h3>💳 Packing, Advance &amp; Razorpay</h3>
+                <button class="modal-close-icon" onclick="closeFinanceSettingsModal()">&times;</button>
+            </div>
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:6px;">
+                <div>
+                    <label style="display:block; font-size:0.76rem; font-weight:700; color:var(--text-muted); margin-bottom:4px;">Parcel Packing (₹ / order)</label>
+                    <input type="number" step="0.01" min="0" id="recPackingCostInput" class="large-password-input" style="padding:0.65rem 0.75rem; font-size:0.95rem;" placeholder="0.00" />
+                </div>
+                <div>
+                    <label style="display:block; font-size:0.76rem; font-weight:700; color:var(--text-muted); margin-bottom:4px;">Confirmation Advance (%)</label>
+                    <input type="number" step="0.01" min="1" max="100" id="recAdvancePctInput" class="large-password-input" style="padding:0.65rem 0.75rem; font-size:0.95rem;" placeholder="20" />
+                </div>
+            </div>
+            <div style="margin-top:10px;">
+                <label style="display:block; font-size:0.76rem; font-weight:700; color:var(--text-muted); margin-bottom:4px;">Restaurant Razorpay Key ID</label>
+                <input type="text" id="recRzpKeyIdInput" class="large-password-input" style="padding:0.65rem 0.75rem; font-size:0.9rem;" placeholder="rzp_live_xxxxxxxxxxxx" />
+            </div>
+            <div style="margin-top:10px;">
+                <label style="display:block; font-size:0.76rem; font-weight:700; color:var(--text-muted); margin-bottom:4px;">Razorpay Key Secret <span id="recSecretBadge" style="color:var(--success); font-weight:800;"></span></label>
+                <input type="password" id="recRzpSecretInput" class="large-password-input" style="padding:0.65rem 0.75rem; font-size:0.9rem;" placeholder="Enter secret to store encrypted" />
+            </div>
+            <div style="margin-top:10px;">
+                <label style="display:block; font-size:0.76rem; font-weight:700; color:var(--text-muted); margin-bottom:4px;">Razorpay Webhook Secret <span id="recWebhookBadge" style="color:var(--success); font-weight:800;"></span></label>
+                <input type="password" id="recRzpWebhookInput" class="large-password-input" style="padding:0.65rem 0.75rem; font-size:0.9rem;" placeholder="Enter webhook secret to store encrypted" />
+            </div>
+            <p style="font-size:0.73rem; color:var(--text-muted); margin-top:8px;">
+                Webhook URL: <code>/api/payment/webhook/{{ restaurant.id if restaurant else 1 }}</code>
+            </p>
+            <div class="modal-buttons">
+                <button class="btn-secondary" onclick="closeFinanceSettingsModal()">Cancel</button>
+                <button class="btn-primary" onclick="saveFinanceSettings()">Save Settings</button>
             </div>
         </div>
     </div>
@@ -1253,6 +1292,8 @@
                                 : '👨‍🍳 In Kitchen Queue';
                         const collectAmt = Number(order.counter_due_amount > 0 ? order.counter_due_amount : order.total_amount).toFixed(2);
                         const paidAdvance = Number(order.advance_amount || 0).toFixed(2);
+                        const advPct = Number(order.advance_percent || 20);
+                        const remPct = Math.max(0, Math.round((100 - advPct) * 100) / 100);
 
                         card.innerHTML = `
                             <div class="order-head">
@@ -1264,10 +1305,10 @@
                                     <div style="font-weight:700; margin-top:0.2rem; font-size:0.9rem;">${order.username}</div>
                                     <div style="font-size:0.74rem; font-weight:700; color:#6d28d9; margin-top:2px;">${kitchenStageLabel}</div>
                                 </div>
-                                <span class="order-pay-method-badge counter">🧾 20% Paid (₹${paidAdvance})</span>
+                                <span class="order-pay-method-badge counter">🧾 ${advPct}% Paid (₹${paidAdvance})</span>
                             </div>
                             <div class="order-items-box">${itemsHtml}</div>
-                            <div class="order-total-line" style="color:#b92c2c;"><span>Collect (80% Balance)</span><span>₹${collectAmt}</span></div>
+                            <div class="order-total-line" style="color:#b92c2c;"><span>Collect (${remPct}% Balance)</span><span>₹${collectAmt}</span></div>
                             <button class="btn-counter-complete" onclick="event.stopPropagation(); markCounterPaymentComplete(${order.id}, '${collectAmt}')">✓ Payment Completed</button>
                         `;
                         counterGrid.appendChild(card);
@@ -1382,6 +1423,62 @@
                 const data = await res.json();
                 if (data.success) await loadAdminCategories();
             } catch (e) {}
+        }
+
+        async function openFinanceSettingsModal() {
+            document.getElementById("profileDropdown").classList.remove("show");
+            document.getElementById("recRzpSecretInput").value = "";
+            document.getElementById("recRzpWebhookInput").value = "";
+            document.getElementById("financeSettingsModal").classList.add("open");
+            try {
+                const res = await fetch("/api/admin/settings/restaurant-finance", { cache: "no-store" });
+                const data = await res.json();
+                if (data.success) {
+                    document.getElementById("recPackingCostInput").value = data.parcel_packing_cost !== undefined ? data.parcel_packing_cost : 0;
+                    document.getElementById("recAdvancePctInput").value = data.advance_percent !== undefined ? data.advance_percent : 20;
+                    document.getElementById("recRzpKeyIdInput").value = data.razorpay_key_id || "";
+                    document.getElementById("recSecretBadge").textContent = data.has_key_secret ? "(Encrypted ✓)" : "";
+                    document.getElementById("recWebhookBadge").textContent = data.has_webhook_secret ? "(Encrypted ✓)" : "";
+                }
+            } catch (e) {}
+        }
+
+        function closeFinanceSettingsModal() {
+            document.getElementById("financeSettingsModal").classList.remove("open");
+        }
+
+        async function saveFinanceSettings() {
+            const packingCost = parseFloat(document.getElementById("recPackingCostInput").value || "0");
+            const advancePct = parseFloat(document.getElementById("recAdvancePctInput").value || "20");
+            const keyId = document.getElementById("recRzpKeyIdInput").value.trim();
+            const keySecret = document.getElementById("recRzpSecretInput").value.trim();
+            const webhookSecret = document.getElementById("recRzpWebhookInput").value.trim();
+
+            if (isNaN(packingCost) || packingCost < 0) return alert("Enter a valid parcel packing cost (>= 0).");
+            if (isNaN(advancePct) || advancePct < 1 || advancePct > 100) return alert("Confirmation advance % must be between 1 and 100.");
+
+            try {
+                const res = await fetch("/api/admin/settings/restaurant-finance", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        parcel_packing_cost: packingCost,
+                        advance_percent: advancePct,
+                        razorpay_key_id: keyId,
+                        razorpay_key_secret: keySecret,
+                        razorpay_webhook_secret: webhookSecret
+                    })
+                });
+                const data = await res.json();
+                if (data.success) {
+                    closeFinanceSettingsModal();
+                    alert("Settings saved successfully!");
+                } else {
+                    alert(data.error || "Failed to save settings.");
+                }
+            } catch (e) {
+                alert("Network error saving settings.");
+            }
         }
 
         function openPasswordModal() {

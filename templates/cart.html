@@ -464,7 +464,7 @@
 
     <div class="bill-card" id="billBox" style="display:none;">
         <div class="bill-total">
-            <span>Food Total</span>
+            <span>Items Cost</span>
             <span id="totalPayableLabel">₹0.00</span>
         </div>
 
@@ -496,23 +496,23 @@
     <div class="themed-dialog">
         <div style="font-size: 2rem; margin-bottom: 0.25rem;">💳</div>
         <h3 class="themed-dialog-title">Choose Payment Method</h3>
-        <p class="themed-dialog-msg">Base Food Bill: <strong id="choiceModalAmountLabel" style="color:var(--gold-dark);">₹0.00</strong></p>
+        <p class="themed-dialog-msg">Items Cost: <strong id="choiceModalAmountLabel" style="color:var(--gold-dark);">₹0.00</strong></p>
 
         <div class="pay-choice-grid">
             <button type="button" class="pay-choice-btn" onclick="executePaymentChoice('counter')">
                 <div class="pay-choice-icon">🧾</div>
                 <div class="pay-choice-info">
-                    <h4>Pay 20% Online + Rest at Counter</h4>
-                    <span id="counterDescLabel">Pay 20% advance + tax now via Razorpay to confirm &amp; send to kitchen. Pay remaining 80% at counter anytime before pickup. <em>(No refund on cancellation of partial orders.)</em></span>
-                    <strong style="color:var(--gold-dark); display:block; margin-top:4px;" id="counterPayLabel">Pay Now: ₹0 | Counter: ₹0</strong>
+                    <h4 id="counterOptionTitle">Pay 20% Online + Rest at Counter</h4>
+                    <span id="counterDescLabel">Items Cost: ₹0.00 • Tax (Platform Fee): ₹0.00 • Full Payment: ₹0.00</span>
+                    <strong style="color:var(--gold-dark); display:block; margin-top:4px;" id="counterPayLabel">Pay Now: ₹0.00 • Counter Due: ₹0.00</strong>
                 </div>
             </button>
             <button type="button" class="pay-choice-btn" onclick="executePaymentChoice('online')">
                 <div class="pay-choice-icon">📱</div>
                 <div class="pay-choice-info">
                     <h4>Pay Full Online (100%)</h4>
-                    <span id="onlineDescLabel">Complete online payment via Razorpay (+<span id="serviceTaxPercentLabel">5.0</span>% Service Tax).</span>
-                    <strong style="color:#047857; display:block; margin-top:4px;" id="onlinePayLabel">₹0.00</strong>
+                    <span id="onlineDescLabel">Items Cost: ₹0.00 • Tax (Platform Fee): ₹0.00 • Full Payment: ₹0.00</span>
+                    <strong style="color:#047857; display:block; margin-top:4px;" id="onlinePayLabel">Pay Now: ₹0.00</strong>
                 </div>
             </button>
         </div>
@@ -536,11 +536,14 @@
 
 <script>
     const IS_TEST_MODE = JSON.parse('{{ test_mode|tojson|safe }}');
-    const RZP_KEY_ID = JSON.parse('{{ rzp_key|tojson|safe }}');
+    let RZP_KEY_ID = JSON.parse('{{ rzp_key|tojson|safe }}');
     const USER_EMAIL = JSON.parse('{{ email|tojson|safe }}');
     const USER_NAME = JSON.parse('{{ username|tojson|safe }}');
+    const RESTAURANT_NAME = JSON.parse('{{ (restaurant.name if restaurant else "Restaurant")|tojson|safe }}');
 
     let cartTotal = 0;
+    let parcelPackingCost = Number(JSON.parse('{{ parcel_packing_cost|default(0)|tojson|safe }}'));
+    let advancePercent = Number(JSON.parse('{{ advance_percent|default(20)|tojson|safe }}'));
     let submittedOrderId = null;
     let currentActiveOrder = null;
     let timerInterval = null;
@@ -600,6 +603,21 @@
         }
     }
 
+    function getEffectiveItemsCost() {
+        if (currentActiveOrder && currentActiveOrder.base_amount !== undefined && Number(currentActiveOrder.base_amount) > 0) {
+            return Number(currentActiveOrder.base_amount);
+        }
+        const packing = (selectedOrderType === 'parcel') ? Number(parcelPackingCost || 0) : 0;
+        return Number((Number(cartTotal || 0) + packing).toFixed(2));
+    }
+
+    function updateDisplayedItemsCost() {
+        const lbl = document.getElementById('totalPayableLabel');
+        if (lbl) {
+            lbl.textContent = `₹${getEffectiveItemsCost().toFixed(2)}`;
+        }
+    }
+
     function selectOrderType(type) {
         selectedOrderType = type;
         const btnDine = document.getElementById("btnDineIn");
@@ -611,6 +629,7 @@
             btnPar.classList.add("active");
             btnDine.classList.remove("active");
         }
+        updateDisplayedItemsCost();
     }
 
     function showThemedPopup({ title, message, icon="✨", confirmText="OK", cancelText=null, onResolve=null }) {
@@ -673,6 +692,15 @@
                 }
                 if (statusData.tax_slabs) {
                     taxSlabsConfig = statusData.tax_slabs;
+                }
+                if (statusData.parcel_packing_cost !== undefined) {
+                    parcelPackingCost = Number(statusData.parcel_packing_cost);
+                }
+                if (statusData.advance_percent !== undefined) {
+                    advancePercent = Number(statusData.advance_percent);
+                }
+                if (statusData.rzp_key) {
+                    RZP_KEY_ID = statusData.rzp_key;
                 }
                 if (statusData.alert && statusData.status === 'cancelled') {
                     const overlay = document.getElementById('cartLoadingOverlay');
@@ -740,11 +768,7 @@
                 `;
             });
 
-            const baseAmountToDisplay = (currentActiveOrder && currentActiveOrder.base_amount !== undefined && Number(currentActiveOrder.base_amount) > 0)
-                ? Number(currentActiveOrder.base_amount)
-                : cartTotal;
-
-            document.getElementById('totalPayableLabel').textContent = `₹${baseAmountToDisplay.toFixed(2)}`;
+            updateDisplayedItemsCost();
             billBox.style.display = 'block';
         } catch (err) {
             console.error('Failed to load cart items:', err);
@@ -766,22 +790,28 @@
     function openPaymentMethodModal() {
         const baseAmt = (currentActiveOrder && currentActiveOrder.base_amount !== undefined && Number(currentActiveOrder.base_amount) > 0)
             ? Number(currentActiveOrder.base_amount)
-            : (cartTotal > 0 ? cartTotal : (currentActiveOrder ? Number(currentActiveOrder.total_amount) : 0));
+            : getEffectiveItemsCost();
+
+        const advPct = (currentActiveOrder && currentActiveOrder.advance_percent !== undefined)
+            ? Number(currentActiveOrder.advance_percent)
+            : Number(advancePercent || 20);
 
         const completeTax = computeSlabTaxClient(baseAmt, 'complete');
-        const onlineTotal = (baseAmt + completeTax.taxAmount).toFixed(2);
+        const onlineFullPayment = (baseAmt + completeTax.taxAmount).toFixed(2);
 
         const partialTax = computeSlabTaxClient(baseAmt, 'partial');
-        const advance20 = Math.round(baseAmt * 0.20);
-        const payNowPartial = (advance20 + partialTax.taxAmount).toFixed(2);
-        const remaining80 = Math.max(0, baseAmt - advance20).toFixed(2);
+        const advanceBase = Math.round(baseAmt * (advPct / 100.0));
+        const payNowPartial = (advanceBase + partialTax.taxAmount).toFixed(2);
+        const remainingCounter = Math.max(0, baseAmt - advanceBase).toFixed(2);
+        const partialFullPayment = (baseAmt + partialTax.taxAmount).toFixed(2);
 
         document.getElementById("choiceModalAmountLabel").textContent = `₹${baseAmt.toFixed(2)}`;
-        document.getElementById("onlineDescLabel").innerHTML = `Complete online payment via Razorpay (+${completeTax.label}).`;
-        document.getElementById("counterDescLabel").innerHTML = `Pay 20% advance (₹${advance20}) + ${partialTax.label} online now via Razorpay. Pay remaining 80% (₹${remaining80}) at counter before pickup. <em>(No refund on cancellation of partial orders.)</em>`;
+        document.getElementById("counterOptionTitle").textContent = `Pay ${advPct}% Online + Rest at Counter`;
+        document.getElementById("counterDescLabel").innerHTML = `Items Cost: <strong>₹${baseAmt.toFixed(2)}</strong> • Tax (Platform Fee): <strong>₹${partialTax.taxAmount.toFixed(2)}</strong> • Full Payment: <strong>₹${partialFullPayment}</strong><br><em>(No refund on cancellation of partial orders.)</em>`;
+        document.getElementById("counterPayLabel").textContent = `Pay Online Now: ₹${payNowPartial} • Counter Due: ₹${remainingCounter}`;
 
-        document.getElementById("counterPayLabel").textContent = `Pay Online Now: ₹${payNowPartial} • Counter Due: ₹${remaining80}`;
-        document.getElementById("onlinePayLabel").textContent = `Total: ₹${onlineTotal}`;
+        document.getElementById("onlineDescLabel").innerHTML = `Items Cost: <strong>₹${baseAmt.toFixed(2)}</strong> • Tax (Platform Fee): <strong>₹${completeTax.taxAmount.toFixed(2)}</strong> • Full Payment: <strong>₹${onlineFullPayment}</strong>`;
+        document.getElementById("onlinePayLabel").textContent = `Full Payment: ₹${onlineFullPayment}`;
 
         document.getElementById("paymentMethodModal").classList.add("open");
     }
@@ -827,6 +857,14 @@
             }
             if (data.gateway_order_id) {
                 currentActiveOrder.gateway_order_id = data.gateway_order_id;
+            }
+            if (data.advance_percent !== undefined) {
+                currentActiveOrder.advance_percent = Number(data.advance_percent);
+                advancePercent = Number(data.advance_percent);
+            }
+            if (data.rzp_key) {
+                currentActiveOrder.rzp_key = data.rzp_key;
+                RZP_KEY_ID = data.rzp_key;
             }
         } catch (e) {
             console.error("Payment method selection failed:", e);
@@ -955,6 +993,15 @@
             if (data.tax_slabs) {
                 taxSlabsConfig = data.tax_slabs;
             }
+            if (data.parcel_packing_cost !== undefined) {
+                parcelPackingCost = Number(data.parcel_packing_cost);
+            }
+            if (data.advance_percent !== undefined) {
+                advancePercent = Number(data.advance_percent);
+            }
+            if (data.rzp_key) {
+                RZP_KEY_ID = data.rzp_key;
+            }
 
             if (data.alert && data.status === 'cancelled') {
                 await handleKitchenCancellation(data);
@@ -1045,24 +1092,28 @@
         const baseAmt = (orderData.base_amount !== undefined && Number(orderData.base_amount) > 0)
             ? Number(orderData.base_amount)
             : Number(orderData.total_amount);
+        const advPct = (orderData.advance_percent !== undefined)
+            ? Number(orderData.advance_percent)
+            : Number(advancePercent || 20);
+        const activeKey = orderData.rzp_key || RZP_KEY_ID;
         const isPartialCounter = (orderData.payment_method === 'counter');
         const completeTax = computeSlabTaxClient(baseAmt, 'complete');
         const partialTax = computeSlabTaxClient(baseAmt, 'partial');
         const payableNow = isPartialCounter
             ? (orderData.advance_amount !== undefined && Number(orderData.advance_amount) > 0
                 ? Number(orderData.advance_amount)
-                : Number((Math.round(baseAmt * 0.20) + partialTax.taxAmount).toFixed(2)))
+                : Number((Math.round(baseAmt * (advPct / 100.0)) + partialTax.taxAmount).toFixed(2)))
             : (orderData.total_amount !== undefined && Number(orderData.total_amount) > 0
                 ? Number(orderData.total_amount)
                 : Number((baseAmt + completeTax.taxAmount).toFixed(2)));
 
         const options = {
-            "key": RZP_KEY_ID,
+            "key": activeKey,
             "amount": Math.round(payableNow * 100),
             "currency": "INR",
-            "name": "Grand Palace Hotel",
+            "name": RESTAURANT_NAME,
             "description": isPartialCounter
-                ? `Token #${orderData.daily_order_number} (20% Advance)`
+                ? `Token #${orderData.daily_order_number} (${advPct}% Advance)`
                 : `Token #${orderData.daily_order_number}`,
             "order_id": orderData.gateway_order_id,
             "prefill": { "name": USER_NAME, "email": USER_EMAIL },

@@ -39,9 +39,82 @@ TEST_MODE = True
 
 GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "").strip()
 
+try:
+    fernet_module = importlib.import_module("cryptography.fernet")
+    Fernet = fernet_module.Fernet
+    InvalidToken = fernet_module.InvalidToken
+except Exception:
+    Fernet = None
+    InvalidToken = Exception
+
 RAZORPAY_KEY_ID = os.environ.get("RAZORPAY_KEY_ID", "").strip()
 RAZORPAY_KEY_SECRET = os.environ.get("RAZORPAY_KEY_SECRET", "").strip()
 RAZORPAY_WEBHOOK_SECRET = os.environ.get("RAZORPAY_WEBHOOK_SECRET", "").strip()
+MASTER_ENCRYPTION_KEY = os.environ.get("MASTER_ENCRYPTION_KEY", "").strip()
+
+_fernet_cipher = None
+if Fernet and MASTER_ENCRYPTION_KEY:
+    try:
+        _fernet_cipher = Fernet(MASTER_ENCRYPTION_KEY.encode("utf-8"))
+    except Exception as exc:
+        app.logger.warning("Invalid MASTER_ENCRYPTION_KEY format: %s", exc)
+
+
+def encrypt_secret(plain_text):
+    val = (plain_text or "").strip()
+    if not val:
+        return ""
+    if not _fernet_cipher:
+        raise RuntimeError("MASTER_ENCRYPTION_KEY is not configured in server environment variables.")
+    return _fernet_cipher.encrypt(val.encode("utf-8")).decode("utf-8")
+
+
+def decrypt_secret(cipher_text):
+    val = (cipher_text or "").strip()
+    if not val or not _fernet_cipher:
+        return ""
+    try:
+        return _fernet_cipher.decrypt(val.encode("utf-8")).decode("utf-8")
+    except (InvalidToken, Exception):
+        return ""
+
+
+def _ensure_restaurant_finance_columns(cur):
+    cur.execute("ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS razorpay_key_id TEXT DEFAULT '';")
+    cur.execute("ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS razorpay_key_secret_enc TEXT DEFAULT '';")
+    cur.execute("ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS razorpay_webhook_secret_enc TEXT DEFAULT '';")
+    cur.execute("ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS parcel_packing_cost NUMERIC(10, 2) NOT NULL DEFAULT 0.00;")
+    cur.execute("ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS advance_percent NUMERIC(5, 2) NOT NULL DEFAULT 20.00;")
+    cur.execute("ALTER TABLE orders ADD COLUMN IF NOT EXISTS packing_cost NUMERIC(10, 2) NOT NULL DEFAULT 0.00;")
+    cur.execute("ALTER TABLE orders ADD COLUMN IF NOT EXISTS advance_percent NUMERIC(5, 2) NOT NULL DEFAULT 20.00;")
+
+
+def get_restaurant_razorpay_credentials(cur, restaurant_id):
+    _ensure_restaurant_finance_columns(cur)
+    cur.execute("""
+        SELECT COALESCE(razorpay_key_id, '') AS razorpay_key_id,
+               COALESCE(razorpay_key_secret_enc, '') AS razorpay_key_secret_enc,
+               COALESCE(razorpay_webhook_secret_enc, '') AS razorpay_webhook_secret_enc
+        FROM restaurants
+        WHERE id = %s;
+    """, (int(restaurant_id),))
+    row = cur.fetchone()
+    r_key_id = (row["razorpay_key_id"] or "").strip() if row else ""
+    r_secret = decrypt_secret(row["razorpay_key_secret_enc"]) if row else ""
+    r_wh_secret = decrypt_secret(row["razorpay_webhook_secret_enc"]) if row else ""
+
+    key_id = r_key_id or RAZORPAY_KEY_ID
+    key_secret = r_secret or RAZORPAY_KEY_SECRET
+    wh_secret = r_wh_secret or RAZORPAY_WEBHOOK_SECRET
+
+    rzp_cli = None
+    if razorpay and key_id and key_secret:
+        try:
+            rzp_cli = razorpay.Client(auth=(key_id, key_secret))
+        except Exception as e:
+            app.logger.warning("Per-restaurant Razorpay client init failed: %s", e)
+    return key_id, key_secret, wh_secret, rzp_cli
+
 
 client = None
 if razorpay and RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET:
@@ -218,12 +291,16 @@ def format_token_str(daily_num, restaurant_code=""):
 
 
 def get_restaurant_by_id(cur, restaurant_id):
+    _ensure_restaurant_finance_columns(cur)
     cur.execute("""
         SELECT id, name, code, COALESCE(description, '') AS description,
                COALESCE(photo_url, '') AS photo_url,
                COALESCE(kitchen_open, TRUE) AS kitchen_open,
                COALESCE(menu_version, 1) AS menu_version,
-               COALESCE(is_active, TRUE) AS is_active
+               COALESCE(is_active, TRUE) AS is_active,
+               COALESCE(razorpay_key_id, '') AS razorpay_key_id,
+               COALESCE(parcel_packing_cost, 0)::float AS parcel_packing_cost,
+               COALESCE(advance_percent, 20.0)::float AS advance_percent
         FROM restaurants
         WHERE id = %s;
     """, (int(restaurant_id),))
@@ -465,8 +542,9 @@ def verify_google_token(token):
     return idinfo
 
 
-def create_razorpay_order(amount_rupees, receipt_id):
-    if client:
+def create_razorpay_order(amount_rupees, receipt_id, rzp_client=None):
+    active_cli = rzp_client or client
+    if active_cli:
         try:
             amount_paise = int(round(float(amount_rupees) * 100))
             order_payload = {
@@ -475,7 +553,7 @@ def create_razorpay_order(amount_rupees, receipt_id):
                 "receipt": f"rcpt_{receipt_id}",
                 "payment_capture": 1
             }
-            rzp_order = client.order.create(data=order_payload)
+            rzp_order = active_cli.order.create(data=order_payload)
             return rzp_order.get("id")
         except Exception as e:
             app.logger.warning("Razorpay order creation fallback: %s", e)
@@ -662,8 +740,9 @@ def cart_page():
             rest = get_restaurant_by_id(cur, restaurant_id)
             if not rest:
                 return redirect(url_for("restaurants_page"))
+            conn.commit()
 
-    active_key = RAZORPAY_KEY_ID or os.environ.get("RAZORPAY_KEY_ID", "").strip()
+    active_key = (rest.get("razorpay_key_id") or "").strip() or RAZORPAY_KEY_ID or os.environ.get("RAZORPAY_KEY_ID", "").strip()
 
     return render_template(
         "cart.html",
@@ -671,7 +750,9 @@ def cart_page():
         username=session.get("username", "Guest"),
         rzp_key=active_key,
         test_mode=TEST_MODE,
-        restaurant=rest
+        restaurant=rest,
+        parcel_packing_cost=float(rest.get("parcel_packing_cost", 0.0)),
+        advance_percent=float(rest.get("advance_percent", 20.0))
     )
 
 
@@ -872,6 +953,7 @@ def api_get_all_active_orders():
                        o.total_amount::float, o.daily_order_number,
                        COALESCE(o.token_display, '') AS token_display,
                        COALESCE(o.advance_amount, 0)::float AS advance_amount,
+                       COALESCE(o.advance_percent, 20.0)::float AS advance_percent,
                        COALESCE(o.counter_due_amount, 0)::float AS counter_due_amount,
                        COALESCE(o.order_type, 'dine_in') AS order_type,
                        COALESCE(o.payment_method, 'unselected') AS payment_method,
@@ -905,6 +987,7 @@ def api_get_all_active_orders():
             "order_type": o["order_type"],
             "total_amount": o["total_amount"],
             "advance_amount": o["advance_amount"],
+            "advance_percent": o.get("advance_percent", 20.0),
             "counter_due_amount": o["counter_due_amount"],
             "seconds_left": secs_rem,
             "pickup_by_time": o.get("pickup_by_time") or "",
@@ -1107,6 +1190,9 @@ def check_active_order():
             kitchen_open = bool(rest["kitchen_open"]) and bool(rest["is_active"]) if rest else False
             menu_version = int(rest["menu_version"] or 1) if rest else 1
             r_code = rest["code"] if rest else ""
+            packing_cost = float(rest.get("parcel_packing_cost", 0.0)) if rest else 0.0
+            advance_pct = float(rest.get("advance_percent", 20.0)) if rest else 20.0
+            r_rzp_key = (rest.get("razorpay_key_id") or "").strip() or RAZORPAY_KEY_ID if rest else RAZORPAY_KEY_ID
             try:
                 tax_rate = float(get_setting("service_tax_percent", "5.0"))
             except (TypeError, ValueError):
@@ -1145,6 +1231,8 @@ def check_active_order():
                        COALESCE(token_display, '') AS token_display,
                        gateway_order_id, cancellation_reason, customer_alert,
                        COALESCE(NULLIF(base_amount, 0), total_amount - COALESCE(tax_amount, 0), total_amount)::float AS base_amount,
+                       COALESCE(packing_cost, 0)::float AS packing_cost,
+                       COALESCE(advance_percent, 20.0)::float AS order_advance_percent,
                        COALESCE(tax_amount, 0)::float AS tax_amount,
                        COALESCE(advance_amount, 0)::float AS advance_amount,
                        COALESCE(counter_due_amount, 0)::float AS counter_due_amount,
@@ -1258,6 +1346,10 @@ def check_active_order():
                     "payment_method": order.get("payment_method", "unselected"),
                     "payment_status": order["payment_status"],
                     "base_amount": order["base_amount"],
+                    "packing_cost": order.get("packing_cost", 0.0),
+                    "parcel_packing_cost": packing_cost,
+                    "advance_percent": order.get("order_advance_percent", advance_pct),
+                    "rzp_key": r_rzp_key,
                     "total_amount": order["total_amount"],
                     "tax_amount": order["tax_amount"],
                     "advance_amount": order["advance_amount"],
@@ -1279,6 +1371,9 @@ def check_active_order():
         "kitchen_open": kitchen_open,
         "menu_version": menu_version,
         "service_tax_percent": tax_rate,
+        "parcel_packing_cost": packing_cost,
+        "advance_percent": advance_pct,
+        "rzp_key": r_rzp_key,
         "tax_slabs": tax_slabs
     })
 
@@ -1328,16 +1423,19 @@ def submit_order_request():
                 daily_num = get_next_daily_order_number(cur, restaurant_id)
                 token_str = format_token_str(daily_num, rest["code"])
                 temp_gw_id = f"init_{os.urandom(8).hex()}"
-                base_amt = float(cart["total_price"])
+                packing_cost = round(float(rest.get("parcel_packing_cost", 0.0)), 2) if order_type == "parcel" else 0.0
+                adv_pct = round(float(rest.get("advance_percent", 20.0)), 2)
+                base_amt = round(float(cart["total_price"]) + packing_cost, 2)
 
                 cur.execute("""
-                    INSERT INTO orders (restaurant_id, user_email, items_code, total_amount, base_amount, gateway_order_id, payment_status, order_status, daily_order_number, token_display, order_type, payment_method, created_at, updated_at)
-                    VALUES (%s, %s, %s, %s, %s, %s, 'pending', 'placed', %s, %s, %s, 'unselected', NOW(), NOW())
+                    INSERT INTO orders (restaurant_id, user_email, items_code, total_amount, base_amount, packing_cost, advance_percent, gateway_order_id, payment_status, order_status, daily_order_number, token_display, order_type, payment_method, created_at, updated_at)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'pending', 'placed', %s, %s, %s, 'unselected', NOW(), NOW())
                     RETURNING id, daily_order_number, token_display;
-                """, (int(restaurant_id), user_email, cart["cart_code"], base_amt, base_amt, temp_gw_id, daily_num, token_str, order_type))
+                """, (int(restaurant_id), user_email, cart["cart_code"], base_amt, base_amt, packing_cost, adv_pct, temp_gw_id, daily_num, token_str, order_type))
                 new_order = cur.fetchone()
 
-                real_order_id = create_razorpay_order(base_amt, new_order["id"])
+                _, _, _, r_cli = get_restaurant_razorpay_credentials(cur, restaurant_id)
+                real_order_id = create_razorpay_order(base_amt, new_order["id"], rzp_client=r_cli)
                 cur.execute("UPDATE orders SET gateway_order_id = %s WHERE id = %s;", (real_order_id, new_order["id"]))
                 conn.commit()
 
@@ -1385,6 +1483,7 @@ def select_payment_method():
 
     with get_db() as conn:
         with conn.cursor() as cur:
+            _ensure_restaurant_finance_columns(cur)
             cur.execute("ALTER TABLE orders ADD COLUMN IF NOT EXISTS payment_method VARCHAR(30) DEFAULT 'unselected';")
             cur.execute("ALTER TABLE orders ADD COLUMN IF NOT EXISTS base_amount NUMERIC(10,2) NOT NULL DEFAULT 0.00;")
             cur.execute("ALTER TABLE orders ADD COLUMN IF NOT EXISTS tax_amount NUMERIC(10,2) NOT NULL DEFAULT 0.00;")
@@ -1393,8 +1492,10 @@ def select_payment_method():
             cur.execute("ALTER TABLE orders ADD COLUMN IF NOT EXISTS counter_due_amount NUMERIC(10,2) NOT NULL DEFAULT 0.00;")
             cur.execute("ALTER TABLE orders ADD COLUMN IF NOT EXISTS counter_fee NUMERIC(10,2) NOT NULL DEFAULT 0.00;")
             cur.execute("""
-                SELECT id, items_code, total_amount::float, payment_status,
+                SELECT id, restaurant_id, items_code, total_amount::float, payment_status,
+                       COALESCE(order_type, 'dine_in') AS order_type,
                        COALESCE(base_amount, 0)::float AS base_amount,
+                       COALESCE(packing_cost, 0)::float AS packing_cost,
                        COALESCE(tax_amount, 0)::float AS tax_amount
                 FROM orders 
                 WHERE id = %s AND user_email = %s;
@@ -1407,21 +1508,27 @@ def select_payment_method():
             if order["payment_status"] in ("paid", "partial"):
                 return jsonify({"error": "Payment already initiated or completed for this order."}), 400
 
+            rest = get_restaurant_by_id(cur, order["restaurant_id"])
+            packing_cost = round(float(rest.get("parcel_packing_cost", 0.0)), 2) if (rest and order["order_type"] == "parcel") else 0.0
+            adv_pct = max(1.0, min(100.0, float(rest.get("advance_percent", 20.0)))) if rest else 20.0
+
             parsed = parse_cart_code(order["items_code"])
             item_ids = list(parsed.keys())
-            base_amount = 0.0
+            items_amount = 0.0
 
             if item_ids:
                 cur.execute("SELECT id, price::float FROM menu_items WHERE id = ANY(%s::int[]);", (item_ids,))
                 prices = {row["id"]: row["price"] for row in cur.fetchall()}
                 for i_id, qty in parsed.items():
-                    base_amount += prices.get(i_id, 0.0) * qty
+                    items_amount += prices.get(i_id, 0.0) * qty
             elif order["base_amount"] > 0:
-                base_amount = float(order["base_amount"])
+                items_amount = max(0.0, float(order["base_amount"]) - float(order.get("packing_cost", 0.0)))
             else:
-                base_amount = float(order["total_amount"]) - float(order["tax_amount"])
+                items_amount = max(0.0, float(order["total_amount"]) - float(order["tax_amount"]) - float(order.get("packing_cost", 0.0)))
 
-            base_amount = round(base_amount, 2)
+            # Fold parcel packing cost into items cost (base_amount)
+            base_amount = round(items_amount + packing_cost, 2)
+            r_key_id, _, _, r_cli = get_restaurant_razorpay_credentials(cur, order["restaurant_id"])
 
             if method == "online":
                 tax_amount, eff_rate, matched_slab = calculate_slab_tax(base_amount, "complete")
@@ -1429,21 +1536,23 @@ def select_payment_method():
                 advance_amount = final_total
                 counter_due_amount = 0.0
                 counter_fee = 0.0
-                real_gw_id = create_razorpay_order(final_total, order_id)
+                real_gw_id = create_razorpay_order(final_total, order_id, rzp_client=r_cli)
             else:
                 tax_amount, eff_rate, matched_slab = calculate_slab_tax(base_amount, "partial")
-                base_20 = float(round(base_amount * 0.20))
-                remaining_80 = round(max(0.0, base_amount - base_20), 2)
-                advance_amount = round(base_20 + tax_amount, 2)
+                base_adv = float(round(base_amount * (adv_pct / 100.0)))
+                remaining_due = round(max(0.0, base_amount - base_adv), 2)
+                advance_amount = round(base_adv + tax_amount, 2)
                 counter_fee = tax_amount
-                counter_due_amount = remaining_80
+                counter_due_amount = remaining_due
                 final_total = round(advance_amount + counter_due_amount, 2)
-                real_gw_id = create_razorpay_order(advance_amount, order_id)
+                real_gw_id = create_razorpay_order(advance_amount, order_id, rzp_client=r_cli)
 
             cur.execute("""
                 UPDATE orders
                 SET payment_method = %s,
                     base_amount = %s,
+                    packing_cost = %s,
+                    advance_percent = %s,
                     total_amount = %s,
                     tax_amount = %s,
                     tax_rate = %s,
@@ -1454,7 +1563,7 @@ def select_payment_method():
                     updated_at = NOW()
                 WHERE id = %s;
             """, (
-                method, base_amount, final_total, tax_amount,
+                method, base_amount, packing_cost, adv_pct, final_total, tax_amount,
                 eff_rate,
                 advance_amount, counter_due_amount, counter_fee,
                 real_gw_id, order_id
@@ -1465,6 +1574,9 @@ def select_payment_method():
         "success": True,
         "payment_method": method,
         "base_amount": base_amount,
+        "packing_cost": packing_cost,
+        "advance_percent": adv_pct,
+        "rzp_key": r_key_id,
         "tax_rate": eff_rate,
         "tax_type": matched_slab["type"],
         "tax_value": matched_slab["value"],
@@ -1491,37 +1603,11 @@ def verify_razorpay_payment():
     if not (rzp_order_id and rzp_payment_id):
         return jsonify({"success": False, "error": "Missing payment details"}), 400
 
-    is_valid = False
-
-    if client and RAZORPAY_KEY_SECRET and rzp_signature:
-        try:
-            client.utility.verify_payment_signature({
-                'razorpay_order_id': rzp_order_id,
-                'razorpay_payment_id': rzp_payment_id,
-                'razorpay_signature': rzp_signature
-            })
-            is_valid = True
-        except Exception as e:
-            app.logger.warning("Razorpay utility signature mismatch: %s", e)
-            is_valid = False
-
-    if not is_valid and RAZORPAY_KEY_SECRET and rzp_signature:
-        msg = f"{rzp_order_id}|{rzp_payment_id}".encode('utf-8')
-        generated = hmac.new(RAZORPAY_KEY_SECRET.encode('utf-8'), msg, hashlib.sha256).hexdigest()
-        is_valid = hmac.compare_digest(generated, rzp_signature)
-
-    if not is_valid:
-        if TEST_MODE or ((RAZORPAY_KEY_ID.startswith("rzp_test_") or not RAZORPAY_KEY_SECRET) and rzp_payment_id.startswith("pay_")):
-            app.logger.info("Test mode payment accepted for ID: %s", rzp_payment_id)
-            is_valid = True
-
-    if not is_valid:
-        return jsonify({"success": False, "error": "Gateway signature verification failed."}), 400
-
     order_record = None
     rest_info = None
     with get_db() as conn:
         with conn.cursor() as cur:
+            _ensure_restaurant_finance_columns(cur)
             cur.execute("ALTER TABLE orders ADD COLUMN IF NOT EXISTS advance_amount NUMERIC(10,2) NOT NULL DEFAULT 0.00;")
             cur.execute("ALTER TABLE orders ADD COLUMN IF NOT EXISTS counter_due_amount NUMERIC(10,2) NOT NULL DEFAULT 0.00;")
             cur.execute("ALTER TABLE orders ADD COLUMN IF NOT EXISTS token_display VARCHAR(30) DEFAULT '';")
@@ -1530,7 +1616,8 @@ def verify_razorpay_payment():
                        payment_status, user_email,
                        COALESCE(payment_method, 'online') AS payment_method,
                        COALESCE(advance_amount, 0)::float AS advance_amount,
-                       COALESCE(counter_due_amount, 0)::float AS counter_due_amount
+                       COALESCE(counter_due_amount, 0)::float AS counter_due_amount,
+                       COALESCE(advance_percent, 20.0)::float AS advance_percent
                 FROM orders 
                 WHERE gateway_order_id = %s;
             """, (rzp_order_id,))
@@ -1542,7 +1629,8 @@ def verify_razorpay_payment():
                            payment_status, user_email,
                            COALESCE(payment_method, 'online') AS payment_method,
                            COALESCE(advance_amount, 0)::float AS advance_amount,
-                           COALESCE(counter_due_amount, 0)::float AS counter_due_amount
+                           COALESCE(counter_due_amount, 0)::float AS counter_due_amount,
+                           COALESCE(advance_percent, 20.0)::float AS advance_percent
                     FROM orders 
                     WHERE user_email = %s AND payment_status NOT IN ('paid', 'partial') AND order_status IN ('placed', 'accepted', 'preparing')
                     ORDER BY created_at DESC LIMIT 1;
@@ -1557,6 +1645,34 @@ def verify_razorpay_payment():
 
             if existing["payment_status"] in ('paid', 'partial'):
                 return jsonify({"success": True, "message": "Order payment already verified."})
+
+            r_key_id, r_secret, _, r_cli = get_restaurant_razorpay_credentials(cur, existing["restaurant_id"])
+            is_valid = False
+
+            if r_cli and r_secret and rzp_signature:
+                try:
+                    r_cli.utility.verify_payment_signature({
+                        'razorpay_order_id': rzp_order_id,
+                        'razorpay_payment_id': rzp_payment_id,
+                        'razorpay_signature': rzp_signature
+                    })
+                    is_valid = True
+                except Exception as e:
+                    app.logger.warning("Razorpay utility signature mismatch: %s", e)
+                    is_valid = False
+
+            if not is_valid and r_secret and rzp_signature:
+                msg = f"{rzp_order_id}|{rzp_payment_id}".encode('utf-8')
+                generated = hmac.new(r_secret.encode('utf-8'), msg, hashlib.sha256).hexdigest()
+                is_valid = hmac.compare_digest(generated, rzp_signature)
+
+            if not is_valid:
+                if TEST_MODE or ((r_key_id.startswith("rzp_test_") or not r_secret) and rzp_payment_id.startswith("pay_")):
+                    app.logger.info("Test mode payment accepted for ID: %s", rzp_payment_id)
+                    is_valid = True
+
+            if not is_valid:
+                return jsonify({"success": False, "error": "Gateway signature verification failed."}), 400
 
             rest_info = get_restaurant_by_id(cur, existing["restaurant_id"])
             is_partial_counter = (existing.get("payment_method") == "counter")
@@ -1592,10 +1708,11 @@ def verify_razorpay_payment():
 
     if order_record["payment_status"] == "partial":
         due_amt = order_record["counter_due_amount"]
-        set_order_update(order_id, "partial", "20% Advance Verified!", f"[{r_name}] Advance verified for Token #{token_str}. Pay remaining ₹{due_amt:.2f} at counter.")
-        notify("customer", f"20% Advance Verified ({r_name})", f"Token #{token_str} confirmed & sent to kitchen! Pay remaining ₹{due_amt:.2f} at counter.", f"/menu?restaurant_id={r_id}", target_email, tag=f"customer-payment-{order_id}")
-        notify("reception", f"Counter Balance ({r_name})", f"Token #{token_str} paid 20% advance. Collect ₹{due_amt:.2f} at counter.", "/admin", tag=f"reception-counter-{order_id}", restaurant_id=r_id)
-        notify("chef", f"New cooking order ({r_name})", f"Token #{token_str} (20% Advance Paid) is ready for the kitchen queue.", "/chef", tag=f"chef-order-{order_id}", restaurant_id=r_id)
+        adv_label = f"{int(existing['advance_percent']) if float(existing.get('advance_percent', 20)).is_integer() else existing.get('advance_percent', 20)}%"
+        set_order_update(order_id, "partial", f"{adv_label} Advance Verified!", f"[{r_name}] Advance verified for Token #{token_str}. Pay remaining ₹{due_amt:.2f} at counter.")
+        notify("customer", f"{adv_label} Advance Verified ({r_name})", f"Token #{token_str} confirmed & sent to kitchen! Pay remaining ₹{due_amt:.2f} at counter.", f"/menu?restaurant_id={r_id}", target_email, tag=f"customer-payment-{order_id}")
+        notify("reception", f"Counter Balance ({r_name})", f"Token #{token_str} paid {adv_label} advance. Collect ₹{due_amt:.2f} at counter.", "/admin", tag=f"reception-counter-{order_id}", restaurant_id=r_id)
+        notify("chef", f"New cooking order ({r_name})", f"Token #{token_str} ({adv_label} Advance Paid) is ready for the kitchen queue.", "/chef", tag=f"chef-order-{order_id}", restaurant_id=r_id)
     else:
         set_order_update(order_id, "paid", "Payment Verified!", f"[{r_name}] Payment confirmed for Token #{token_str}.")
         notify("customer", f"Payment confirmed ({r_name})", f"Your order Token #{token_str} payment was confirmed.", f"/menu?restaurant_id={r_id}", target_email, tag=f"customer-payment-{order_id}")
@@ -1605,15 +1722,23 @@ def verify_razorpay_payment():
 
 
 @app.route("/api/payment/webhook", methods=["POST"])
-def razorpay_webhook():
+@app.route("/api/payment/webhook/<int:restaurant_id>", methods=["POST"])
+def razorpay_webhook(restaurant_id=None):
     webhook_body = request.data.decode("utf-8")
     webhook_signature = request.headers.get("X-Razorpay-Signature", "")
 
-    if not RAZORPAY_WEBHOOK_SECRET:
+    wh_secret = RAZORPAY_WEBHOOK_SECRET
+    wh_client = client
+    if restaurant_id is not None:
+        with get_db() as conn:
+            with conn.cursor() as cur:
+                _, _, wh_secret, wh_client = get_restaurant_razorpay_credentials(cur, restaurant_id)
+
+    if not wh_secret or not wh_client:
         return jsonify({"status": "ignored"}), 200
 
     try:
-        client.utility.verify_webhook_signature(webhook_body, webhook_signature, RAZORPAY_WEBHOOK_SECRET)
+        wh_client.utility.verify_webhook_signature(webhook_body, webhook_signature, wh_secret)
     except Exception:
         return jsonify({"error": "Invalid webhook signature"}), 400
 
@@ -2045,12 +2170,19 @@ def super_admin_list_restaurants():
 
     with get_db() as conn:
         with conn.cursor() as cur:
+            _ensure_restaurant_finance_columns(cur)
+            conn.commit()
             cur.execute("""
                 SELECT r.id, r.name, r.code,
                        COALESCE(r.description, '') AS description,
                        COALESCE(r.photo_url, '') AS photo_url,
                        COALESCE(r.kitchen_open, TRUE) AS kitchen_open,
                        COALESCE(r.is_active, TRUE) AS is_active,
+                       COALESCE(r.parcel_packing_cost, 0)::float AS parcel_packing_cost,
+                       COALESCE(r.advance_percent, 20.0)::float AS advance_percent,
+                       COALESCE(r.razorpay_key_id, '') AS razorpay_key_id,
+                       (COALESCE(r.razorpay_key_secret_enc, '') <> '') AS has_key_secret,
+                       (COALESCE(r.razorpay_webhook_secret_enc, '') <> '') AS has_webhook_secret,
                        (SELECT COUNT(*)::int FROM orders o WHERE o.restaurant_id = r.id AND o.order_status <> 'cancelled') AS total_orders
                 FROM restaurants r
                 ORDER BY r.id ASC;
@@ -2078,6 +2210,17 @@ def super_admin_save_restaurant():
     password = request.form.get("password", "").strip()
     image_url = request.form.get("image_url", "").strip()
     is_active = request.form.get("is_active", "true") == "true"
+    try:
+        parcel_packing_cost = max(0.0, round(float(request.form.get("parcel_packing_cost", "0") or 0), 2))
+    except (TypeError, ValueError):
+        parcel_packing_cost = 0.0
+    try:
+        advance_percent = max(1.0, min(100.0, round(float(request.form.get("advance_percent", "20") or 20), 2)))
+    except (TypeError, ValueError):
+        advance_percent = 20.0
+    rzp_key_id = request.form.get("razorpay_key_id", "").strip()
+    rzp_key_secret = request.form.get("razorpay_key_secret", "").strip()
+    rzp_webhook_secret = request.form.get("razorpay_webhook_secret", "").strip()
 
     if not name:
         return jsonify({"error": "Restaurant name is required"}), 400
@@ -2094,8 +2237,15 @@ def super_admin_save_restaurant():
             final_photo_url = f"/static/uploads/{unique_name}"
 
     try:
+        enc_secret = encrypt_secret(rzp_key_secret) if rzp_key_secret else ""
+        enc_webhook = encrypt_secret(rzp_webhook_secret) if rzp_webhook_secret else ""
+    except RuntimeError as cfg_err:
+        return jsonify({"error": str(cfg_err)}), 400
+
+    try:
         with get_db() as conn:
             with conn.cursor() as cur:
+                _ensure_restaurant_finance_columns(cur)
                 if rest_id:
                     rid = int(rest_id)
                     cur.execute("SELECT id FROM restaurants WHERE code = %s AND id <> %s;", (raw_code, rid))
@@ -2113,15 +2263,21 @@ def super_admin_save_restaurant():
                         p_hash = generate_password_hash(password)
                         cur.execute("""
                             UPDATE restaurants
-                            SET name = %s, code = %s, description = %s, photo_url = %s, password_hash = %s, is_active = %s
+                            SET name = %s, code = %s, description = %s, photo_url = %s, password_hash = %s, is_active = %s,
+                                parcel_packing_cost = %s, advance_percent = %s, razorpay_key_id = %s,
+                                razorpay_key_secret_enc = CASE WHEN %s <> '' THEN %s ELSE razorpay_key_secret_enc END,
+                                razorpay_webhook_secret_enc = CASE WHEN %s <> '' THEN %s ELSE razorpay_webhook_secret_enc END
                             WHERE id = %s;
-                        """, (name, raw_code, description, final_photo_url, p_hash, is_active, rid))
+                        """, (name, raw_code, description, final_photo_url, p_hash, is_active, parcel_packing_cost, advance_percent, rzp_key_id, enc_secret, enc_secret, enc_webhook, enc_webhook, rid))
                     else:
                         cur.execute("""
                             UPDATE restaurants
-                            SET name = %s, code = %s, description = %s, photo_url = %s, is_active = %s
+                            SET name = %s, code = %s, description = %s, photo_url = %s, is_active = %s,
+                                parcel_packing_cost = %s, advance_percent = %s, razorpay_key_id = %s,
+                                razorpay_key_secret_enc = CASE WHEN %s <> '' THEN %s ELSE razorpay_key_secret_enc END,
+                                razorpay_webhook_secret_enc = CASE WHEN %s <> '' THEN %s ELSE razorpay_webhook_secret_enc END
                             WHERE id = %s;
-                        """, (name, raw_code, description, final_photo_url, is_active, rid))
+                        """, (name, raw_code, description, final_photo_url, is_active, parcel_packing_cost, advance_percent, rzp_key_id, enc_secret, enc_secret, enc_webhook, enc_webhook, rid))
                 else:
                     if not password or len(password) < 4:
                         return jsonify({"error": "Please set a password (min 4 chars) for the new restaurant"}), 400
@@ -2135,10 +2291,10 @@ def super_admin_save_restaurant():
 
                     p_hash = generate_password_hash(password)
                     cur.execute("""
-                        INSERT INTO restaurants (name, code, description, photo_url, password_hash, kitchen_open, menu_version, is_active)
-                        VALUES (%s, %s, %s, %s, %s, TRUE, 1, %s)
+                        INSERT INTO restaurants (name, code, description, photo_url, password_hash, kitchen_open, menu_version, is_active, parcel_packing_cost, advance_percent, razorpay_key_id, razorpay_key_secret_enc, razorpay_webhook_secret_enc)
+                        VALUES (%s, %s, %s, %s, %s, TRUE, 1, %s, %s, %s, %s, %s, %s)
                         RETURNING id;
-                    """, (name, raw_code, description, final_photo_url, p_hash, is_active))
+                    """, (name, raw_code, description, final_photo_url, p_hash, is_active, parcel_packing_cost, advance_percent, rzp_key_id, enc_secret, enc_webhook))
                     new_rest = cur.fetchone()
 
                     # Seed default categories for the new restaurant
@@ -2277,6 +2433,84 @@ def admin_service_tax_setting():
 # ==========================================
 # Restaurant-Scoped Admin & Kitchen Operations
 # ==========================================
+@app.route("/api/admin/settings/restaurant-finance", methods=["GET", "POST"])
+def admin_restaurant_finance_settings():
+    r_id = _require_restaurant_admin()
+    if not r_id:
+        return jsonify({"error": "Unauthorized"}), 401
+
+    if request.method == "GET":
+        with get_db() as conn:
+            with conn.cursor() as cur:
+                _ensure_restaurant_finance_columns(cur)
+                conn.commit()
+                cur.execute("""
+                    SELECT id,
+                           COALESCE(parcel_packing_cost, 0)::float AS parcel_packing_cost,
+                           COALESCE(advance_percent, 20.0)::float AS advance_percent,
+                           COALESCE(razorpay_key_id, '') AS razorpay_key_id,
+                           (COALESCE(razorpay_key_secret_enc, '') <> '') AS has_key_secret,
+                           (COALESCE(razorpay_webhook_secret_enc, '') <> '') AS has_webhook_secret
+                    FROM restaurants
+                    WHERE id = %s;
+                """, (r_id,))
+                row = cur.fetchone()
+        if not row:
+            return jsonify({"error": "Restaurant not found"}), 404
+        return jsonify({
+            "success": True,
+            "restaurant_id": row["id"],
+            "parcel_packing_cost": row["parcel_packing_cost"],
+            "advance_percent": row["advance_percent"],
+            "razorpay_key_id": row["razorpay_key_id"],
+            "has_key_secret": bool(row["has_key_secret"]),
+            "has_webhook_secret": bool(row["has_webhook_secret"]),
+            "encryption_ready": bool(_fernet_cipher)
+        })
+
+    data = request.get_json() or {}
+    try:
+        packing_cost = max(0.0, round(float(data.get("parcel_packing_cost", 0.0)), 2))
+    except (TypeError, ValueError):
+        return jsonify({"error": "Invalid parcel packing cost"}), 400
+
+    try:
+        advance_pct = max(1.0, min(100.0, round(float(data.get("advance_percent", 20.0)), 2)))
+    except (TypeError, ValueError):
+        return jsonify({"error": "Invalid confirmation advance percentage (1 - 100)"}), 400
+
+    rzp_key_id = str(data.get("razorpay_key_id", "")).strip()
+    rzp_key_secret = str(data.get("razorpay_key_secret", "")).strip()
+    rzp_webhook_secret = str(data.get("razorpay_webhook_secret", "")).strip()
+
+    try:
+        enc_secret = encrypt_secret(rzp_key_secret) if rzp_key_secret else ""
+        enc_webhook = encrypt_secret(rzp_webhook_secret) if rzp_webhook_secret else ""
+    except RuntimeError as cfg_err:
+        return jsonify({"error": str(cfg_err)}), 400
+
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            _ensure_restaurant_finance_columns(cur)
+            cur.execute("""
+                UPDATE restaurants
+                SET parcel_packing_cost = %s,
+                    advance_percent = %s,
+                    razorpay_key_id = %s,
+                    razorpay_key_secret_enc = CASE WHEN %s <> '' THEN %s ELSE razorpay_key_secret_enc END,
+                    razorpay_webhook_secret_enc = CASE WHEN %s <> '' THEN %s ELSE razorpay_webhook_secret_enc END
+                WHERE id = %s;
+            """, (packing_cost, advance_pct, rzp_key_id, enc_secret, enc_secret, enc_webhook, enc_webhook, r_id))
+            conn.commit()
+
+    return jsonify({
+        "success": True,
+        "parcel_packing_cost": packing_cost,
+        "advance_percent": advance_pct,
+        "razorpay_key_id": rzp_key_id
+    })
+
+
 def _require_restaurant_admin():
     if not session.get("is_admin") or not session.get("admin_restaurant_id"):
         return None

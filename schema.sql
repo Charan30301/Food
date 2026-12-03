@@ -239,3 +239,15 @@ ALTER TABLE orders ADD COLUMN IF NOT EXISTS advance_amount NUMERIC(10, 2) NOT NU
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS counter_due_amount NUMERIC(10, 2) NOT NULL DEFAULT 0.00;
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS counter_fee NUMERIC(10, 2) NOT NULL DEFAULT 0.00;
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS ready_at TIMESTAMP;
+
+-- ==========================================
+-- 9. Per-Restaurant Razorpay Keys, Packing Fee & Advance %
+-- ==========================================
+ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS razorpay_key_id TEXT DEFAULT '';
+ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS razorpay_key_secret_enc TEXT DEFAULT '';
+ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS razorpay_webhook_secret_enc TEXT DEFAULT '';
+ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS parcel_packing_cost NUMERIC(10, 2) NOT NULL DEFAULT 0.00;
+ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS advance_percent NUMERIC(5, 2) NOT NULL DEFAULT 20.00;
+
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS packing_cost NUMERIC(10, 2) NOT NULL DEFAULT 0.00;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS advance_percent NUMERIC(5, 2) NOT NULL DEFAULT 20.00;

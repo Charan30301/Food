@@ -345,6 +345,28 @@
                     <label>Or Banner Image URL</label>
                     <input type="text" id="restUrlInput" name="image_url" class="form-input" placeholder="https://...">
                 </div>
+                <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+                    <div class="form-field">
+                        <label>Parcel Packing Cost (₹ / order)</label>
+                        <input type="number" step="0.01" min="0" id="restPackingInput" name="parcel_packing_cost" class="form-input" value="0">
+                    </div>
+                    <div class="form-field">
+                        <label>Confirmation Advance (%)</label>
+                        <input type="number" step="0.01" min="1" max="100" id="restAdvancePctInput" name="advance_percent" class="form-input" value="20">
+                    </div>
+                </div>
+                <div class="form-field">
+                    <label>Restaurant Razorpay Key ID (Optional - overrides default)</label>
+                    <input type="text" id="restRzpKeyIdInput" name="razorpay_key_id" class="form-input" placeholder="rzp_live_xxxxxxxxxxxx">
+                </div>
+                <div class="form-field">
+                    <label>Restaurant Razorpay Key Secret (Stored Encrypted)</label>
+                    <input type="password" id="restRzpSecretInput" name="razorpay_key_secret" class="form-input" placeholder="Leave blank to keep existing secret">
+                </div>
+                <div class="form-field">
+                    <label>Restaurant Razorpay Webhook Secret (Stored Encrypted)</label>
+                    <input type="password" id="restRzpWebhookInput" name="razorpay_webhook_secret" class="form-input" placeholder="Leave blank to keep existing webhook secret">
+                </div>
                 <div class="form-field">
                     <label>Status</label>
                     <select id="restActiveSelect" name="is_active" class="form-input">
@@ -548,6 +570,13 @@
             document.getElementById("restPassInput").placeholder = "Set password for this restaurant";
             document.getElementById("restDescInput").value = "";
             document.getElementById("restUrlInput").value = "";
+            document.getElementById("restPackingInput").value = "0";
+            document.getElementById("restAdvancePctInput").value = "20";
+            document.getElementById("restRzpKeyIdInput").value = "";
+            document.getElementById("restRzpSecretInput").value = "";
+            document.getElementById("restRzpSecretInput").placeholder = "Enter Razorpay Key Secret";
+            document.getElementById("restRzpWebhookInput").value = "";
+            document.getElementById("restRzpWebhookInput").placeholder = "Enter Razorpay Webhook Secret";
             document.getElementById("restActiveSelect").value = "true";
             document.getElementById("restModal").classList.add("open");
         }
@@ -564,6 +593,13 @@
             document.getElementById("restPassInput").placeholder = "Leave blank to keep existing password";
             document.getElementById("restDescInput").value = r.description || "";
             document.getElementById("restUrlInput").value = r.photo_url || "";
+            document.getElementById("restPackingInput").value = r.parcel_packing_cost !== undefined ? r.parcel_packing_cost : 0;
+            document.getElementById("restAdvancePctInput").value = r.advance_percent !== undefined ? r.advance_percent : 20;
+            document.getElementById("restRzpKeyIdInput").value = r.razorpay_key_id || "";
+            document.getElementById("restRzpSecretInput").value = "";
+            document.getElementById("restRzpSecretInput").placeholder = r.has_key_secret ? "Saved (Encrypted) — enter new to replace" : "Enter Razorpay Key Secret";
+            document.getElementById("restRzpWebhookInput").value = "";
+            document.getElementById("restRzpWebhookInput").placeholder = r.has_webhook_secret ? "Saved (Encrypted) — enter new to replace" : "Enter Razorpay Webhook Secret";
             document.getElementById("restActiveSelect").value = r.is_active ? "true" : "false";
             document.getElementById("restModal").classList.add("open");
         }
