@@ -35,7 +35,7 @@ except ModuleNotFoundError:
 app = Flask(__name__)
 app.secret_key = os.environ.get("FLASK_SECRET_KEY", os.urandom(32).hex())
 
-TEST_MODE = True
+TEST_MODE = False
 
 GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "").strip()
 
