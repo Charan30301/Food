@@ -80,82 +80,21 @@
             gap: 8px;
         }
         .section-head h2 { font-size: 1rem; font-weight: 800; }
-
-        .tier-tabs {
+        .tax-row {
             display: flex;
-            gap: 8px;
-            margin-bottom: 14px;
+            align-items: center;
+            gap: 10px;
             flex-wrap: wrap;
         }
-        .tier-tab {
-            padding: 0.48rem 1rem;
-            border-radius: 999px;
-            border: 1.5px solid var(--card-border);
-            background: #fffaf0;
-            color: var(--text-main);
-            font-weight: 800;
-            font-size: 0.82rem;
-            cursor: pointer;
-        }
-        .tier-tab.active {
-            background: linear-gradient(135deg, #d8bd70, #b8953f);
-            color: #fffdf7;
-            border-color: #927326;
-        }
-        .slabs-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
-            gap: 14px;
-        }
-        .slab-panel {
-            background: #fffaf0;
-            border: 1px solid #e5dac0;
-            border-radius: 12px;
-            padding: 0.9rem;
-        }
-        .slab-panel h3 {
-            font-size: 0.9rem;
-            font-weight: 800;
-            margin-bottom: 4px;
-            color: #49391a;
-        }
-        .slab-row {
-            display: grid;
-            grid-template-columns: 1fr 1fr 95px 1fr 30px;
-            gap: 6px;
-            align-items: center;
-            margin-top: 8px;
-        }
-        .slab-row input, .slab-row select {
-            width: 100%;
-            padding: 6px 8px;
+        .tax-input {
+            width: 120px;
+            padding: 0.55rem 0.75rem;
             border: 1px solid var(--card-border);
-            border-radius: 8px;
-            background: #fff;
-            font-size: 0.82rem;
+            border-radius: 10px;
+            background: #fffaf0;
+            font-size: 0.95rem;
             font-weight: 700;
         }
-        .btn-remove-slab {
-            background: #fff1ef;
-            color: #c53d3d;
-            border: 1px solid #e3aaa4;
-            border-radius: 6px;
-            height: 28px;
-            cursor: pointer;
-            font-weight: 800;
-        }
-        .tier-pill {
-            display: inline-block;
-            padding: 2px 8px;
-            border-radius: 999px;
-            font-size: 0.7rem;
-            font-weight: 800;
-            text-transform: uppercase;
-        }
-        .tier-low { background: #e0f2fe; color: #0369a1; }
-        .tier-middle { background: #fef3c7; color: #92400e; }
-        .tier-high { background: #f3e8ff; color: #6b21a8; }
-
         .rest-grid {
             display: grid;
             grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
@@ -246,50 +185,19 @@
     </header>
 
     <div class="container">
-        <!-- PLATFORM FEE SLABS BY RESTAURANT CATEGORY TIER (LOW / MIDDLE / HIGH) -->
+        <!-- GLOBAL DIGITAL SERVICE TAX (SUPER ADMIN ONLY) -->
         <div class="card-box">
             <div class="section-head">
-                <h2>💰 Platform Fee Slabs by Restaurant Category</h2>
-                <span id="taxSavedMsg" style="font-size:0.82rem; color:var(--success); font-weight:800;"></span>
+                <h2>💰 Global Digital Service Tax (Applies to All Restaurants)</h2>
             </div>
-            <p style="font-size:0.82rem; color:var(--text-muted); margin-bottom:0.85rem;">
-                Select a restaurant category tier (<strong>Low</strong>, <strong>Middle</strong>, or <strong>High</strong>) and configure order-range slabs for both payment modes. Customers only see the calculated Platform Fee and Total Bill.
+            <p style="font-size:0.82rem; color:var(--text-muted); margin-bottom:0.75rem;">
+                This percentage applies uniformly across all restaurants for full online payments. Individual restaurant admins cannot edit this.
             </p>
-
-            <div class="tier-tabs">
-                <button type="button" class="tier-tab" id="tierTab_low" onclick="selectTierTab('low')">🟢 Low Category</button>
-                <button type="button" class="tier-tab active" id="tierTab_middle" onclick="selectTierTab('middle')">🟡 Middle Category</button>
-                <button type="button" class="tier-tab" id="tierTab_high" onclick="selectTierTab('high')">🟣 High Category</button>
-            </div>
-
-            <div class="slabs-grid">
-                <div class="slab-panel">
-                    <h3>🧾 Mode 1: 20% Advance + Counter Balance</h3>
-                    <div style="font-size:0.75rem; color:var(--text-muted); margin-bottom:6px;">
-                        Added upfront to the 20% online advance payment only.
-                    </div>
-                    <div style="display:grid; grid-template-columns:1fr 1fr 95px 1fr 30px; gap:6px; font-size:0.7rem; font-weight:800; color:var(--text-muted);">
-                        <span>Min (₹)</span><span>Max (₹)</span><span>Type</span><span>Fee</span><span></span>
-                    </div>
-                    <div id="partialSlabsContainer"></div>
-                    <button type="button" class="btn-top" style="margin-top:8px;" onclick="addSlabRow('partial')">+ Add Slab</button>
-                </div>
-
-                <div class="slab-panel">
-                    <h3>📱 Mode 2: Full 100% Online Payment</h3>
-                    <div style="font-size:0.75rem; color:var(--text-muted); margin-bottom:6px;">
-                        Added to the full online checkout bill.
-                    </div>
-                    <div style="display:grid; grid-template-columns:1fr 1fr 95px 1fr 30px; gap:6px; font-size:0.7rem; font-weight:800; color:var(--text-muted);">
-                        <span>Min (₹)</span><span>Max (₹)</span><span>Type</span><span>Fee</span><span></span>
-                    </div>
-                    <div id="completeSlabsContainer"></div>
-                    <button type="button" class="btn-top" style="margin-top:8px;" onclick="addSlabRow('complete')">+ Add Slab</button>
-                </div>
-            </div>
-
-            <div style="margin-top:14px; display:flex; justify-content:flex-end;">
-                <button type="button" class="btn-gold" onclick="saveCurrentTierSlabs()">Save <span id="saveTierBtnLabel">Middle</span> Category Slabs</button>
+            <div class="tax-row">
+                <input type="number" step="0.1" min="0" max="50" id="globalTaxInput" class="tax-input" placeholder="5.0">
+                <span style="font-weight:800;">%</span>
+                <button class="btn-gold" onclick="saveGlobalTax()">Save Tax Rate</button>
+                <span id="taxSavedMsg" style="font-size:0.82rem; color:var(--success); font-weight:700;"></span>
             </div>
         </div>
 
@@ -323,24 +231,8 @@
                     <input type="text" id="restCodeInput" name="code" maxlength="3" minlength="3" style="text-transform:uppercase; font-weight:800;" class="form-input" placeholder="GPH" required>
                 </div>
                 <div class="form-field">
-                    <label>Restaurant Category Tier (Determines Platform Fee Slabs) *</label>
-                    <select id="restCategoryTierSelect" name="category_tier" class="form-input">
-                        <option value="low">🟢 Low Category</option>
-                        <option value="middle" selected>🟡 Middle Category</option>
-                        <option value="high">🟣 High Category</option>
-                    </select>
-                </div>
-                <div class="form-field">
                     <label>Restaurant Reception / Chef Login Password *</label>
                     <input type="text" id="restPassInput" name="password" class="form-input" placeholder="Enter login password for this restaurant">
-                </div>
-                <div class="form-field">
-                    <label>Razorpay Linked Account ID (Route Weekly Settlement)</label>
-                    <input type="text" id="restRzpAccInput" name="razorpay_account_id" class="form-input" placeholder="acc_xxxxxxxxxxxxxx (optional)">
-                </div>
-                <div class="form-field">
-                    <label>Platform Commission (%)</label>
-                    <input type="number" step="0.01" min="0" max="100" id="restCommInput" name="commission_percent" class="form-input" value="10.00" placeholder="10.00">
                 </div>
                 <div class="form-field">
                     <label>Short Description</label>
@@ -384,12 +276,6 @@
 
     <script>
         let cachedRestaurants = [];
-        let activeTier = "middle";
-        let tierSlabsData = {
-            low: { partial: [{ min: 0, max: 999999, type: "flat", value: 5 }], complete: [{ min: 0, max: 999999, type: "percent", value: 5 }] },
-            middle: { partial: [{ min: 0, max: 999999, type: "flat", value: 5 }], complete: [{ min: 0, max: 999999, type: "percent", value: 5 }] },
-            high: { partial: [{ min: 0, max: 999999, type: "flat", value: 5 }], complete: [{ min: 0, max: 999999, type: "percent", value: 5 }] }
-        };
 
         if (window.history && window.history.replaceState) {
             window.history.replaceState({}, document.title, "/super-admin");
@@ -401,102 +287,6 @@
             }
         });
 
-        function selectTierTab(tier) {
-            activeTier = tier;
-            ["low", "middle", "high"].forEach(t => {
-                document.getElementById("tierTab_" + t).classList.toggle("active", t === tier);
-            });
-            document.getElementById("saveTierBtnLabel").textContent = tier.charAt(0).toUpperCase() + tier.slice(1);
-            renderTierSlabs();
-        }
-
-        function renderTierSlabs() {
-            const cfg = tierSlabsData[activeTier] || { partial: [], complete: [] };
-            renderSlabList("partialSlabsContainer", cfg.partial || [], "partial");
-            renderSlabList("completeSlabsContainer", cfg.complete || [], "complete");
-        }
-
-        function renderSlabList(containerId, list, mode) {
-            const box = document.getElementById(containerId);
-            if (!list.length) {
-                list.push({ min: 0, max: 999999, type: mode === "partial" ? "flat" : "percent", value: 5 });
-            }
-            box.innerHTML = list.map((s, idx) => `
-                <div class="slab-row" data-mode="${mode}" data-idx="${idx}">
-                    <input type="number" step="0.01" min="0" class="slab-min" value="${s.min}" placeholder="0">
-                    <input type="number" step="0.01" min="0" class="slab-max" value="${s.max}" placeholder="999999">
-                    <select class="slab-type">
-                        <option value="flat" ${s.type === "flat" ? "selected" : ""}>Flat (₹)</option>
-                        <option value="percent" ${s.type === "percent" ? "selected" : ""}>Percent (%)</option>
-                    </select>
-                    <input type="number" step="0.01" min="0" class="slab-val" value="${s.value}" placeholder="5">
-                    <button type="button" class="btn-remove-slab" onclick="removeSlabRow('${mode}', ${idx})" title="Remove">&times;</button>
-                </div>
-            `).join('');
-        }
-
-        function readSlabsFromDOM(containerId) {
-            const rows = document.querySelectorAll(`#${containerId} .slab-row`);
-            const out = [];
-            rows.forEach(r => {
-                out.push({
-                    min: parseFloat(r.querySelector(".slab-min").value) || 0,
-                    max: parseFloat(r.querySelector(".slab-max").value) || 0,
-                    type: r.querySelector(".slab-type").value,
-                    value: parseFloat(r.querySelector(".slab-val").value) || 0
-                });
-            });
-            return out;
-        }
-
-        function addSlabRow(mode) {
-            const containerId = mode === "partial" ? "partialSlabsContainer" : "completeSlabsContainer";
-            const current = readSlabsFromDOM(containerId);
-            const lastMax = current.length ? Number(current[current.length - 1].max || 0) : 0;
-            current.push({
-                min: lastMax > 0 ? lastMax + 1 : 0,
-                max: 999999,
-                type: mode === "partial" ? "flat" : "percent",
-                value: 5
-            });
-            tierSlabsData[activeTier][mode] = current;
-            renderSlabList(containerId, current, mode);
-        }
-
-        function removeSlabRow(mode, idx) {
-            const containerId = mode === "partial" ? "partialSlabsContainer" : "completeSlabsContainer";
-            const current = readSlabsFromDOM(containerId);
-            if (current.length <= 1) return alert("At least one slab is required.");
-            current.splice(idx, 1);
-            tierSlabsData[activeTier][mode] = current;
-            renderSlabList(containerId, current, mode);
-        }
-
-        async function saveCurrentTierSlabs() {
-            const partialSlabs = readSlabsFromDOM("partialSlabsContainer");
-            const completeSlabs = readSlabsFromDOM("completeSlabsContainer");
-
-            const res = await fetch("/api/admin/settings/service-tax", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                    tier: activeTier,
-                    partial_slabs: partialSlabs,
-                    complete_slabs: completeSlabs
-                })
-            });
-            const data = await res.json();
-            if (data.success) {
-                if (data.tier_slabs) tierSlabsData = data.tier_slabs;
-                renderTierSlabs();
-                const msg = document.getElementById("taxSavedMsg");
-                msg.textContent = `✓ Saved ${activeTier.toUpperCase()} Category Slabs!`;
-                setTimeout(() => msg.textContent = "", 3000);
-            } else {
-                alert(data.error || "Failed to save slabs");
-            }
-        }
-
         async function loadSuperAdminData() {
             const res = await fetch("/api/super-admin/restaurants", { cache: "no-store" });
             if (!res.ok) {
@@ -505,10 +295,7 @@
             }
             const data = await res.json();
             cachedRestaurants = data.restaurants || [];
-            if (data.tier_slabs) {
-                tierSlabsData = data.tier_slabs;
-            }
-            renderTierSlabs();
+            document.getElementById("globalTaxInput").value = data.service_tax_percent !== undefined ? data.service_tax_percent : 5.0;
             renderRestaurants();
         }
 
@@ -518,36 +305,45 @@
                 grid.innerHTML = '<div style="color:var(--text-muted);">No restaurants added yet.</div>';
                 return;
             }
-            grid.innerHTML = cachedRestaurants.map(r => {
-                const tier = (r.category_tier || "middle").toLowerCase();
-                return `
+            grid.innerHTML = cachedRestaurants.map(r => `
                 <div class="rest-card">
                     <div>
                         <img src="${r.photo_url || 'https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?w=800&auto=format&fit=crop&q=80'}" alt="${r.name}">
                         <div class="rest-info">
-                            <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+                            <div style="display:flex; justify-content:space-between; align-items:center;">
                                 <strong style="font-size:1rem;">${r.name}</strong>
-                                <div style="display:flex; gap:4px; align-items:center;">
-                                    <span class="tier-pill tier-${tier}">${tier}</span>
-                                    <span class="code-badge">Token #0${r.code}</span>
-                                </div>
+                                <span class="code-badge">Token #0${r.code}</span>
                             </div>
                             <div style="font-size:0.78rem; color:var(--text-muted);">${r.description || 'No description'}</div>
                             <div style="font-size:0.76rem; font-weight:700; margin-top:3px;">
                                 ${r.is_active ? '🟢 Visible' : '🔴 Disabled'} · ${r.kitchen_open ? 'Kitchen OPEN' : 'Kitchen CLOSED'} · Orders: ${r.total_orders || 0}
                             </div>
-                            <div style="font-size:0.74rem; color:#5a4d36; font-weight:600; margin-top:2px;">
-                                📦 Parcel Packing: ₹${Number(r.parcel_packing_cost || 0).toFixed(2)} ·
-                                ${r.razorpay_account_id ? `🏦 Route: <code>${r.razorpay_account_id}</code> (${r.commission_percent ?? 10}% comm.)` : '⚠️ Route not set'}
-                            </div>
                         </div>
                     </div>
                     <div class="rest-actions">
                         <button class="btn-sm" onclick="editRestaurant(${r.id})">✏️ Edit</button>
-                        <button class="btn-sm btn-del" onclick="deleteRestaurant(${r.id}, '${r.name.replace(/'/g, "'")}')">🗑️ Delete</button>
+                        <button class="btn-sm btn-del" onclick="deleteRestaurant(${r.id}, '${r.name.replace(/'/g, "\'")}')">🗑️ Delete</button>
                     </div>
                 </div>
-            `}).join('');
+            `).join('');
+        }
+
+        async function saveGlobalTax() {
+            const val = parseFloat(document.getElementById("globalTaxInput").value);
+            if (isNaN(val) || val < 0) return alert("Enter a valid percentage");
+            const res = await fetch("/api/admin/settings/service-tax", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ service_tax_percent: val })
+            });
+            const data = await res.json();
+            if (data.success) {
+                const msg = document.getElementById("taxSavedMsg");
+                msg.textContent = "✓ Saved!";
+                setTimeout(() => msg.textContent = "", 2500);
+            } else {
+                alert(data.error || "Failed to update tax");
+            }
         }
 
         function openRestModal() {
@@ -555,12 +351,9 @@
             document.getElementById("editRestId").value = "";
             document.getElementById("restNameInput").value = "";
             document.getElementById("restCodeInput").value = "";
-            document.getElementById("restCategoryTierSelect").value = "middle";
             document.getElementById("restPassInput").value = "";
             document.getElementById("restPassInput").required = true;
             document.getElementById("restPassInput").placeholder = "Set password for this restaurant";
-            document.getElementById("restRzpAccInput").value = "";
-            document.getElementById("restCommInput").value = "10.00";
             document.getElementById("restDescInput").value = "";
             document.getElementById("restUrlInput").value = "";
             document.getElementById("restActiveSelect").value = "true";
@@ -574,12 +367,9 @@
             document.getElementById("editRestId").value = r.id;
             document.getElementById("restNameInput").value = r.name;
             document.getElementById("restCodeInput").value = r.code;
-            document.getElementById("restCategoryTierSelect").value = (r.category_tier || "middle").toLowerCase();
             document.getElementById("restPassInput").value = "";
             document.getElementById("restPassInput").required = false;
             document.getElementById("restPassInput").placeholder = "Leave blank to keep existing password";
-            document.getElementById("restRzpAccInput").value = r.razorpay_account_id || "";
-            document.getElementById("restCommInput").value = r.commission_percent !== undefined ? r.commission_percent : 10.00;
             document.getElementById("restDescInput").value = r.description || "";
             document.getElementById("restUrlInput").value = r.photo_url || "";
             document.getElementById("restActiveSelect").value = r.is_active ? "true" : "false";

@@ -249,25 +249,3 @@ ALTER TABLE orders ADD COLUMN IF NOT EXISTS advance_amount NUMERIC(10, 2) NOT NU
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS counter_due_amount NUMERIC(10, 2) NOT NULL DEFAULT 0.00;
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS counter_fee NUMERIC(10, 2) NOT NULL DEFAULT 0.00;
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS ready_at TIMESTAMP;
-
--- ==========================================
--- 9. Razorpay Route Weekly Split-Settlement Columns
--- ==========================================
-ALTER TABLE restaurants
-    ADD COLUMN IF NOT EXISTS razorpay_account_id VARCHAR(64) DEFAULT '',
-    ADD COLUMN IF NOT EXISTS commission_percent NUMERIC(5, 2) NOT NULL DEFAULT 10.00;
-
-ALTER TABLE orders
-    ADD COLUMN IF NOT EXISTS restaurant_share NUMERIC(10, 2) NOT NULL DEFAULT 0.00,
-    ADD COLUMN IF NOT EXISTS platform_share NUMERIC(10, 2) NOT NULL DEFAULT 0.00,
-    ADD COLUMN IF NOT EXISTS rzp_transfer_id VARCHAR(64) DEFAULT '';
-
--- ==========================================
--- 10. Restaurant Category Tiers (low, middle, high) & Parcel Packing Cost
--- ==========================================
-ALTER TABLE restaurants
-    ADD COLUMN IF NOT EXISTS category_tier VARCHAR(20) NOT NULL DEFAULT 'middle',
-    ADD COLUMN IF NOT EXISTS parcel_packing_cost NUMERIC(10, 2) NOT NULL DEFAULT 0.00;
-
-ALTER TABLE orders
-    ADD COLUMN IF NOT EXISTS packing_cost NUMERIC(10, 2) NOT NULL DEFAULT 0.00;

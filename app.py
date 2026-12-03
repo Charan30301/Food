@@ -35,7 +35,7 @@ except ModuleNotFoundError:
 app = Flask(__name__)
 app.secret_key = os.environ.get("FLASK_SECRET_KEY", os.urandom(32).hex())
 
-TEST_MODE = False
+TEST_MODE = True
 
 GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "").strip()
 
@@ -217,80 +217,13 @@ def format_token_str(daily_num, restaurant_code=""):
     return f"{daily_num}{code}" if code else str(daily_num)
 
 
-def ensure_route_schema(cur):
-    cur.execute("ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS razorpay_account_id VARCHAR(64) DEFAULT '';")
-    cur.execute("ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS commission_percent NUMERIC(5, 2) NOT NULL DEFAULT 10.00;")
-    cur.execute("ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS category_tier VARCHAR(20) NOT NULL DEFAULT 'middle';")
-    cur.execute("ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS parcel_packing_cost NUMERIC(10, 2) NOT NULL DEFAULT 0.00;")
-    cur.execute("ALTER TABLE orders ADD COLUMN IF NOT EXISTS restaurant_share NUMERIC(10, 2) NOT NULL DEFAULT 0.00;")
-    cur.execute("ALTER TABLE orders ADD COLUMN IF NOT EXISTS platform_share NUMERIC(10, 2) NOT NULL DEFAULT 0.00;")
-    cur.execute("ALTER TABLE orders ADD COLUMN IF NOT EXISTS rzp_transfer_id VARCHAR(64) DEFAULT '';")
-    cur.execute("ALTER TABLE orders ADD COLUMN IF NOT EXISTS packing_cost NUMERIC(10, 2) NOT NULL DEFAULT 0.00;")
-
-
-def get_next_wednesday_ist_timestamp():
-    """Returns Unix timestamp for next Wednesday 10:00 AM IST for weekly batch settlement."""
-    now_ist = datetime.now(IST)
-    days_ahead = (2 - now_ist.weekday() + 7) % 7  # 2 = Wednesday
-    if days_ahead == 0:
-        days_ahead = 7
-    next_wed = (now_ist + timedelta(days=days_ahead)).replace(hour=10, minute=0, second=0, microsecond=0)
-    return int(next_wed.timestamp())
-
-
-def calculate_route_split(food_base_amount, online_paid_amount, platform_fee_amount, commission_percent, payment_method, packing_cost=0.0):
-    """
-    Calculates how much of the online payment goes to the restaurant's Linked Account
-    vs. stays in your platform account.
-    - Commission applies on food_base_amount; packing_cost belongs 100% to the restaurant.
-    - platform_fee_amount stays 100% with the platform.
-    """
-    food_base = round(float(food_base_amount), 2)
-    pack = round(float(packing_cost or 0.0), 2)
-    paid_online = round(float(online_paid_amount), 2)
-    fee = round(float(platform_fee_amount), 2)
-    comm_pct = max(0.0, min(100.0, float(commission_percent or 0.0)))
-
-    commission_amt = round(food_base * (comm_pct / 100.0), 2)
-
-    if payment_method == "online":
-        rest_share = max(0.0, round((food_base + pack) - commission_amt, 2))
-    else:
-        # In counter mode, online payment = 20% of (food_base + packing) + platform_fee
-        online_merchant_advance = max(0.0, round(paid_online - fee, 2))
-        rest_share = max(0.0, round(online_merchant_advance - commission_amt, 2))
-
-    rest_share = min(rest_share, paid_online)
-    plat_share = round(max(0.0, paid_online - rest_share), 2)
-    return rest_share, plat_share
-
-
-def _fetch_payment_transfer_id(rzp_payment_id):
-    """Fetches the first Razorpay Route transfer ID (trf_...) generated on payment capture."""
-    if not (client and rzp_payment_id and str(rzp_payment_id).startswith("pay_")):
-        return ""
-    try:
-        resp = client.payment.transfers(rzp_payment_id)
-        items = resp.get("items", []) if isinstance(resp, dict) else []
-        if items:
-            return items[0].get("id", "")
-    except Exception as exc:
-        app.logger.info("No route transfer fetched for %s: %s", rzp_payment_id, exc)
-    return ""
-
-
 def get_restaurant_by_id(cur, restaurant_id):
-    ensure_route_schema(cur)
     cur.execute("""
         SELECT id, name, code, COALESCE(description, '') AS description,
                COALESCE(photo_url, '') AS photo_url,
                COALESCE(kitchen_open, TRUE) AS kitchen_open,
                COALESCE(menu_version, 1) AS menu_version,
-               COALESCE(is_active, TRUE) AS is_active,
-               COALESCE(razorpay_account_id, '') AS razorpay_account_id,
-               COALESCE(commission_percent, 10.00)::float AS commission_percent,
-               COALESCE(NULLIF(LOWER(category_tier), ''), 'middle') AS category_tier,
-               COALESCE(parcel_packing_cost, 0.00)::float AS parcel_packing_cost
+               COALESCE(is_active, TRUE) AS is_active
         FROM restaurants
         WHERE id = %s;
     """, (int(restaurant_id),))
@@ -374,128 +307,6 @@ def get_setting(key, default="true"):
         return default
 
 
-VALID_TIERS = ("low", "middle", "high")
-DEFAULT_PARTIAL_SLABS = [{"min": 0.0, "max": 999999.0, "type": "flat", "value": 5.0}]
-DEFAULT_COMPLETE_SLABS = [{"min": 0.0, "max": 999999.0, "type": "percent", "value": 5.0}]
-
-
-def _normalize_tier(raw_tier):
-    t = str(raw_tier or "middle").strip().lower()
-    return t if t in VALID_TIERS else "middle"
-
-
-def _sanitize_tax_slabs(raw_slabs, fallback_slabs):
-    if not isinstance(raw_slabs, list) or len(raw_slabs) == 0:
-        return [dict(s) for s in fallback_slabs]
-    cleaned = []
-    for item in raw_slabs:
-        if not isinstance(item, dict):
-            continue
-        try:
-            mn = max(0.0, float(item.get("min", 0)))
-            mx = max(mn, float(item.get("max", mn)))
-            t_type = str(item.get("type", "percent")).strip().lower()
-            if t_type not in ("percent", "flat"):
-                t_type = "percent"
-            val = max(0.0, float(item.get("value", 0)))
-            cleaned.append({
-                "min": round(mn, 2),
-                "max": round(mx, 2),
-                "type": t_type,
-                "value": round(val, 2)
-            })
-        except (TypeError, ValueError):
-            continue
-    if not cleaned:
-        return [dict(s) for s in fallback_slabs]
-    cleaned.sort(key=lambda x: (x["min"], x["max"]))
-    return cleaned
-
-
-def get_tier_slab_config(tier="middle"):
-    tier = _normalize_tier(tier)
-    try:
-        legacy_pct = float(get_setting("service_tax_percent", "5.0"))
-    except (TypeError, ValueError):
-        legacy_pct = 5.0
-
-    legacy_partial_raw = get_setting("tax_slabs_partial", "")
-    legacy_complete_raw = get_setting("tax_slabs_complete", "")
-
-    fallback_partial = [dict(s) for s in DEFAULT_PARTIAL_SLABS]
-    if legacy_partial_raw:
-        try:
-            fallback_partial = _sanitize_tax_slabs(json.loads(legacy_partial_raw), fallback_partial)
-        except Exception:
-            pass
-
-    fallback_complete = [{"min": 0.0, "max": 999999.0, "type": "percent", "value": legacy_pct}]
-    if legacy_complete_raw:
-        try:
-            fallback_complete = _sanitize_tax_slabs(json.loads(legacy_complete_raw), fallback_complete)
-        except Exception:
-            pass
-
-    raw_p = get_setting(f"fee_slabs_{tier}_partial", "")
-    raw_c = get_setting(f"fee_slabs_{tier}_complete", "")
-
-    try:
-        partial_list = _sanitize_tax_slabs(json.loads(raw_p), fallback_partial) if raw_p else fallback_partial
-    except Exception:
-        partial_list = fallback_partial
-
-    try:
-        complete_list = _sanitize_tax_slabs(json.loads(raw_c), fallback_complete) if raw_c else fallback_complete
-    except Exception:
-        complete_list = fallback_complete
-
-    return {
-        "partial": partial_list,
-        "complete": complete_list
-    }
-
-
-def get_all_tiers_slab_config():
-    return {t: get_tier_slab_config(t) for t in VALID_TIERS}
-
-
-def calculate_slab_tax(base_amount, mode, tier="middle"):
-    """
-    mode: 'partial' (20% counter advance mode) or 'complete' (online 100% mode)
-    tier: 'low', 'middle', or 'high'
-    Returns (platform_fee_amount, effective_rate_for_db, matched_slab)
-    """
-    amt = max(0.0, round(float(base_amount), 2))
-    cfg = get_tier_slab_config(tier)
-    slabs = cfg["partial"] if mode == "partial" else cfg["complete"]
-    if not slabs:
-        return 0.0, 0.0, {"min": 0.0, "max": 999999.0, "type": "flat", "value": 0.0}
-
-    matched = None
-    for s in slabs:
-        if s["min"] <= amt <= s["max"]:
-            matched = s
-            break
-
-    if matched is None:
-        highest = max(slabs, key=lambda x: (x["max"], x["min"]))
-        if amt > highest["max"]:
-            matched = highest
-        else:
-            lower_slabs = [s for s in slabs if s["min"] <= amt]
-            matched = lower_slabs[-1] if lower_slabs else highest
-
-    if matched["type"] == "flat":
-        fee_amt = round(float(matched["value"]), 2)
-        eff_rate = 0.0
-    else:
-        pct = float(matched["value"])
-        fee_amt = round(amt * (pct / 100.0), 2)
-        eff_rate = pct
-
-    return fee_amt, eff_rate, matched
-
-
 def bump_menu_version(restaurant_id=None):
     try:
         with get_db() as conn:
@@ -556,7 +367,7 @@ def verify_google_token(token):
     return idinfo
 
 
-def create_razorpay_order(amount_rupees, receipt_id, linked_account_id="", restaurant_share_rupees=0.0, transfer_notes=None):
+def create_razorpay_order(amount_rupees, receipt_id):
     if client:
         try:
             amount_paise = int(round(float(amount_rupees) * 100))
@@ -566,22 +377,6 @@ def create_razorpay_order(amount_rupees, receipt_id, linked_account_id="", resta
                 "receipt": f"rcpt_{receipt_id}",
                 "payment_capture": 1
             }
-
-            acc_id = (linked_account_id or "").strip()
-            share_paise = int(round(float(restaurant_share_rupees) * 100))
-
-            if acc_id.startswith("acc_") and share_paise >= 100 and share_paise <= amount_paise:
-                order_payload["transfers"] = [
-                    {
-                        "account": acc_id,
-                        "amount": share_paise,
-                        "currency": "INR",
-                        "notes": transfer_notes or {"receipt": f"rcpt_{receipt_id}"},
-                        "on_hold": 1,
-                        "on_hold_until": get_next_wednesday_ist_timestamp()
-                    }
-                ]
-
             rzp_order = client.order.create(data=order_payload)
             return rzp_order.get("id")
         except Exception as e:
@@ -1198,15 +993,11 @@ def check_active_order():
     restaurant_id = _resolve_customer_restaurant_id()
 
     if not user_email or not restaurant_id:
-        default_slabs = get_tier_slab_config("middle")
         return jsonify({
             "has_active_order": False,
             "alert": False,
             "kitchen_open": True,
             "menu_version": 1,
-            "category_tier": "middle",
-            "parcel_packing_cost": 0.0,
-            "tax_slabs": default_slabs,
             "service_tax_percent": float(get_setting("service_tax_percent", "5.0"))
         })
 
@@ -1216,9 +1007,6 @@ def check_active_order():
             kitchen_open = bool(rest["kitchen_open"]) and bool(rest["is_active"]) if rest else False
             menu_version = int(rest["menu_version"] or 1) if rest else 1
             r_code = rest["code"] if rest else ""
-            r_tier = _normalize_tier(rest["category_tier"]) if rest else "middle"
-            r_packing_cost = float(rest["parcel_packing_cost"] or 0.0) if rest else 0.0
-            tier_slabs = get_tier_slab_config(r_tier)
             try:
                 tax_rate = float(get_setting("service_tax_percent", "5.0"))
             except (TypeError, ValueError):
@@ -1252,14 +1040,12 @@ def check_active_order():
             cur.execute("ALTER TABLE orders ADD COLUMN IF NOT EXISTS counter_fee NUMERIC(10, 2) NOT NULL DEFAULT 0.00;")
             cur.execute("ALTER TABLE orders ADD COLUMN IF NOT EXISTS ready_at TIMESTAMP;")
             cur.execute("ALTER TABLE orders ADD COLUMN IF NOT EXISTS token_display VARCHAR(30) DEFAULT '';")
-            cur.execute("ALTER TABLE orders ADD COLUMN IF NOT EXISTS packing_cost NUMERIC(10, 2) NOT NULL DEFAULT 0.00;")
             cur.execute("""
                 SELECT id, order_status, payment_status, total_amount::float, daily_order_number,
                        COALESCE(token_display, '') AS token_display,
                        gateway_order_id, cancellation_reason, customer_alert,
                        COALESCE(NULLIF(base_amount, 0), total_amount - COALESCE(tax_amount, 0), total_amount)::float AS base_amount,
                        COALESCE(tax_amount, 0)::float AS tax_amount,
-                       COALESCE(packing_cost, 0)::float AS packing_cost,
                        COALESCE(advance_amount, 0)::float AS advance_amount,
                        COALESCE(counter_due_amount, 0)::float AS counter_due_amount,
                        COALESCE(counter_fee, 0)::float AS counter_fee,
@@ -1372,15 +1158,11 @@ def check_active_order():
                     "payment_method": order.get("payment_method", "unselected"),
                     "payment_status": order["payment_status"],
                     "base_amount": order["base_amount"],
-                    "packing_cost": order["packing_cost"],
                     "total_amount": order["total_amount"],
                     "tax_amount": order["tax_amount"],
                     "advance_amount": order["advance_amount"],
                     "counter_due_amount": order["counter_due_amount"],
                     "counter_fee": order["counter_fee"],
-                    "category_tier": r_tier,
-                    "parcel_packing_cost": r_packing_cost,
-                    "tax_slabs": tier_slabs,
                     "service_tax_percent": tax_rate,
                     "gateway_order_id": order["gateway_order_id"],
                     "seconds_left": seconds_remaining,
@@ -1395,9 +1177,6 @@ def check_active_order():
         "alert": False,
         "kitchen_open": kitchen_open,
         "menu_version": menu_version,
-        "category_tier": r_tier,
-        "parcel_packing_cost": r_packing_cost,
-        "tax_slabs": tier_slabs,
         "service_tax_percent": tax_rate
     })
 
@@ -1447,18 +1226,16 @@ def submit_order_request():
                 daily_num = get_next_daily_order_number(cur, restaurant_id)
                 token_str = format_token_str(daily_num, rest["code"])
                 temp_gw_id = f"init_{os.urandom(8).hex()}"
-                food_base_amt = round(float(cart["total_price"]), 2)
-                pack_cost = round(float(rest["parcel_packing_cost"] or 0.0), 2) if order_type == "parcel" else 0.0
-                initial_total = round(food_base_amt + pack_cost, 2)
+                base_amt = float(cart["total_price"])
 
                 cur.execute("""
-                    INSERT INTO orders (restaurant_id, user_email, items_code, total_amount, base_amount, packing_cost, gateway_order_id, payment_status, order_status, daily_order_number, token_display, order_type, payment_method, created_at, updated_at)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, 'pending', 'placed', %s, %s, %s, 'unselected', NOW(), NOW())
+                    INSERT INTO orders (restaurant_id, user_email, items_code, total_amount, base_amount, gateway_order_id, payment_status, order_status, daily_order_number, token_display, order_type, payment_method, created_at, updated_at)
+                    VALUES (%s, %s, %s, %s, %s, %s, 'pending', 'placed', %s, %s, %s, 'unselected', NOW(), NOW())
                     RETURNING id, daily_order_number, token_display;
-                """, (int(restaurant_id), user_email, cart["cart_code"], initial_total, food_base_amt, pack_cost, temp_gw_id, daily_num, token_str, order_type))
+                """, (int(restaurant_id), user_email, cart["cart_code"], base_amt, base_amt, temp_gw_id, daily_num, token_str, order_type))
                 new_order = cur.fetchone()
 
-                real_order_id = create_razorpay_order(initial_total, new_order["id"])
+                real_order_id = create_razorpay_order(base_amt, new_order["id"])
                 cur.execute("UPDATE orders SET gateway_order_id = %s WHERE id = %s;", (real_order_id, new_order["id"]))
                 conn.commit()
 
@@ -1502,9 +1279,10 @@ def select_payment_method():
     if method not in ["counter", "online"]:
         method = "counter"
 
+    tax_rate = float(get_setting("service_tax_percent", "5.0"))
+
     with get_db() as conn:
         with conn.cursor() as cur:
-            ensure_route_schema(cur)
             cur.execute("ALTER TABLE orders ADD COLUMN IF NOT EXISTS payment_method VARCHAR(30) DEFAULT 'unselected';")
             cur.execute("ALTER TABLE orders ADD COLUMN IF NOT EXISTS base_amount NUMERIC(10,2) NOT NULL DEFAULT 0.00;")
             cur.execute("ALTER TABLE orders ADD COLUMN IF NOT EXISTS tax_amount NUMERIC(10,2) NOT NULL DEFAULT 0.00;")
@@ -1513,10 +1291,8 @@ def select_payment_method():
             cur.execute("ALTER TABLE orders ADD COLUMN IF NOT EXISTS counter_due_amount NUMERIC(10,2) NOT NULL DEFAULT 0.00;")
             cur.execute("ALTER TABLE orders ADD COLUMN IF NOT EXISTS counter_fee NUMERIC(10,2) NOT NULL DEFAULT 0.00;")
             cur.execute("""
-                SELECT id, restaurant_id, items_code, total_amount::float, payment_status,
-                       COALESCE(order_type, 'dine_in') AS order_type,
+                SELECT id, items_code, total_amount::float, payment_status,
                        COALESCE(base_amount, 0)::float AS base_amount,
-                       COALESCE(packing_cost, 0)::float AS packing_cost,
                        COALESCE(tax_amount, 0)::float AS tax_amount
                 FROM orders 
                 WHERE id = %s AND user_email = %s;
@@ -1529,92 +1305,55 @@ def select_payment_method():
             if order["payment_status"] in ("paid", "partial"):
                 return jsonify({"error": "Payment already initiated or completed for this order."}), 400
 
-            rest = get_restaurant_by_id(cur, order["restaurant_id"])
-            linked_acc_id = rest["razorpay_account_id"] if rest else ""
-            comm_percent = rest["commission_percent"] if rest else 10.0
-            rest_name = rest["name"] if rest else "Restaurant"
-            rest_tier = _normalize_tier(rest["category_tier"]) if rest else "middle"
-            rest_packing = float(rest["parcel_packing_cost"] or 0.0) if rest else 0.0
-
             parsed = parse_cart_code(order["items_code"])
             item_ids = list(parsed.keys())
-            food_base_amount = 0.0
+            base_amount = 0.0
 
             if item_ids:
                 cur.execute("SELECT id, price::float FROM menu_items WHERE id = ANY(%s::int[]);", (item_ids,))
                 prices = {row["id"]: row["price"] for row in cur.fetchall()}
                 for i_id, qty in parsed.items():
-                    food_base_amount += prices.get(i_id, 0.0) * qty
+                    base_amount += prices.get(i_id, 0.0) * qty
             elif order["base_amount"] > 0:
-                food_base_amount = float(order["base_amount"])
+                base_amount = float(order["base_amount"])
             else:
-                food_base_amount = float(order["total_amount"]) - float(order["tax_amount"]) - float(order["packing_cost"])
+                base_amount = float(order["total_amount"]) - float(order["tax_amount"])
 
-            food_base_amount = round(food_base_amount, 2)
-            packing_cost = round(rest_packing, 2) if order["order_type"] == "parcel" else 0.0
-            subtotal_with_packing = round(food_base_amount + packing_cost, 2)
-
-            transfer_notes = {
-                "order_id": str(order_id),
-                "restaurant_id": str(order["restaurant_id"]),
-                "restaurant_name": rest_name[:50],
-                "settlement_cycle": "weekly_wednesday"
-            }
+            base_amount = round(base_amount, 2)
 
             if method == "online":
-                platform_fee, eff_rate, _ = calculate_slab_tax(subtotal_with_packing, "complete", rest_tier)
-                final_total = round(subtotal_with_packing + platform_fee, 2)
+                tax_amount = round(base_amount * (tax_rate / 100.0), 2)
+                final_total = round(base_amount + tax_amount, 2)
                 advance_amount = final_total
                 counter_due_amount = 0.0
                 counter_fee = 0.0
-                restaurant_share, platform_share = calculate_route_split(
-                    food_base_amount, final_total, platform_fee, comm_percent, "online", packing_cost=packing_cost
-                )
-                real_gw_id = create_razorpay_order(
-                    final_total, order_id,
-                    linked_account_id=linked_acc_id,
-                    restaurant_share_rupees=restaurant_share,
-                    transfer_notes=transfer_notes
-                )
+                real_gw_id = create_razorpay_order(final_total, order_id)
             else:
-                platform_fee, eff_rate, _ = calculate_slab_tax(subtotal_with_packing, "partial", rest_tier)
-                base_20 = float(round(subtotal_with_packing * 0.20))
-                remaining_80 = round(max(0.0, subtotal_with_packing - base_20), 2)
-                advance_amount = round(base_20 + platform_fee, 2)
-                counter_fee = platform_fee
-                counter_due_amount = remaining_80
+                advance_amount = float(round(base_amount * 0.20))
+                remaining_80 = float(round(base_amount * 0.80))
+                counter_fee = 5.0
+                counter_due_amount = round(remaining_80 + counter_fee, 2)
+                tax_amount = counter_fee
                 final_total = round(advance_amount + counter_due_amount, 2)
-                restaurant_share, platform_share = calculate_route_split(
-                    food_base_amount, advance_amount, platform_fee, comm_percent, "counter", packing_cost=packing_cost
-                )
-                real_gw_id = create_razorpay_order(
-                    advance_amount, order_id,
-                    linked_account_id=linked_acc_id,
-                    restaurant_share_rupees=restaurant_share,
-                    transfer_notes=transfer_notes
-                )
+                real_gw_id = create_razorpay_order(advance_amount, order_id)
 
             cur.execute("""
                 UPDATE orders
                 SET payment_method = %s,
                     base_amount = %s,
-                    packing_cost = %s,
                     total_amount = %s,
                     tax_amount = %s,
                     tax_rate = %s,
                     advance_amount = %s,
                     counter_due_amount = %s,
                     counter_fee = %s,
-                    restaurant_share = %s,
-                    platform_share = %s,
                     gateway_order_id = %s,
                     updated_at = NOW()
                 WHERE id = %s;
             """, (
-                method, food_base_amount, packing_cost, final_total, platform_fee,
-                eff_rate,
+                method, base_amount, final_total, tax_amount,
+                tax_rate if method == "online" else 0.0,
                 advance_amount, counter_due_amount, counter_fee,
-                restaurant_share, platform_share,
                 real_gw_id, order_id
             ))
             conn.commit()
@@ -1622,14 +1361,12 @@ def select_payment_method():
     return jsonify({
         "success": True,
         "payment_method": method,
-        "base_amount": food_base_amount,
-        "packing_cost": packing_cost,
-        "tax_amount": platform_fee,
+        "base_amount": base_amount,
+        "tax_rate": tax_rate if method == "online" else 0.0,
+        "tax_amount": tax_amount,
         "advance_amount": advance_amount,
         "counter_due_amount": counter_due_amount,
         "counter_fee": counter_fee,
-        "restaurant_share": restaurant_share,
-        "platform_share": platform_share,
         "final_total": final_total,
         "gateway_order_id": real_gw_id
     })
@@ -1676,13 +1413,10 @@ def verify_razorpay_payment():
     if not is_valid:
         return jsonify({"success": False, "error": "Gateway signature verification failed."}), 400
 
-    transfer_id = _fetch_payment_transfer_id(rzp_payment_id)
-
     order_record = None
     rest_info = None
     with get_db() as conn:
         with conn.cursor() as cur:
-            ensure_route_schema(cur)
             cur.execute("ALTER TABLE orders ADD COLUMN IF NOT EXISTS advance_amount NUMERIC(10,2) NOT NULL DEFAULT 0.00;")
             cur.execute("ALTER TABLE orders ADD COLUMN IF NOT EXISTS counter_due_amount NUMERIC(10,2) NOT NULL DEFAULT 0.00;")
             cur.execute("ALTER TABLE orders ADD COLUMN IF NOT EXISTS token_display VARCHAR(30) DEFAULT '';")
@@ -1729,14 +1463,13 @@ def verify_razorpay_payment():
                 SET payment_status = %s,
                     payment_id = %s,
                     gateway_order_id = %s,
-                    rzp_transfer_id = CASE WHEN %s <> '' THEN %s ELSE rzp_transfer_id END,
                     total_paid = CASE WHEN %s = 'partial' THEN %s ELSE total_amount::float END,
                     customer_alert = TRUE,
                     updated_at = NOW()
                 WHERE id = %s AND payment_status NOT IN ('paid', 'partial')
                 RETURNING id, restaurant_id, daily_order_number, COALESCE(token_display, '') AS token_display,
                           user_email, payment_status, counter_due_amount::float;
-            """, (next_pay_status, rzp_payment_id, rzp_order_id, transfer_id, transfer_id, next_pay_status, paid_now, existing["id"]))
+            """, (next_pay_status, rzp_payment_id, rzp_order_id, next_pay_status, paid_now, existing["id"]))
             order_record = cur.fetchone()
 
             cur.execute("UPDATE carts SET cart_code = '', total_price = 0 WHERE user_email = %s AND restaurant_id = %s;", (user_email, int(existing["restaurant_id"])))
@@ -1786,23 +1519,20 @@ def razorpay_webhook():
         payment_entity = event_payload.get("payload", {}).get("payment", {}).get("entity", {})
         rzp_order_id = payment_entity.get("order_id")
         rzp_payment_id = payment_entity.get("id")
-        transfer_id = _fetch_payment_transfer_id(rzp_payment_id)
 
         if rzp_order_id and rzp_payment_id:
             with get_db() as conn:
                 with conn.cursor() as cur:
-                    ensure_route_schema(cur)
                     cur.execute("""
                         UPDATE orders
                         SET payment_status = CASE WHEN payment_method = 'counter' THEN 'partial' ELSE 'paid' END,
                             payment_id = %s,
-                            rzp_transfer_id = CASE WHEN %s <> '' THEN %s ELSE rzp_transfer_id END,
                             total_paid = CASE WHEN payment_method = 'counter' THEN COALESCE(advance_amount, 0)::float ELSE total_amount::float END,
                             customer_alert = TRUE,
                             updated_at = NOW()
                         WHERE gateway_order_id = %s AND payment_status NOT IN ('paid', 'partial')
                         RETURNING id, restaurant_id, user_email;
-                    """, (rzp_payment_id, transfer_id, transfer_id, rzp_order_id))
+                    """, (rzp_payment_id, rzp_order_id))
                     row = cur.fetchone()
                     if row and row["user_email"]:
                         cur.execute("UPDATE carts SET cart_code = '', total_price = 0 WHERE user_email = %s AND restaurant_id = %s;", (row["user_email"], int(row["restaurant_id"])))
@@ -2210,17 +1940,12 @@ def super_admin_list_restaurants():
 
     with get_db() as conn:
         with conn.cursor() as cur:
-            ensure_route_schema(cur)
             cur.execute("""
                 SELECT r.id, r.name, r.code,
                        COALESCE(r.description, '') AS description,
                        COALESCE(r.photo_url, '') AS photo_url,
                        COALESCE(r.kitchen_open, TRUE) AS kitchen_open,
                        COALESCE(r.is_active, TRUE) AS is_active,
-                       COALESCE(r.razorpay_account_id, '') AS razorpay_account_id,
-                       COALESCE(r.commission_percent, 10.00)::float AS commission_percent,
-                       COALESCE(NULLIF(LOWER(r.category_tier), ''), 'middle') AS category_tier,
-                       COALESCE(r.parcel_packing_cost, 0.00)::float AS parcel_packing_cost,
                        (SELECT COUNT(*)::int FROM orders o WHERE o.restaurant_id = r.id AND o.order_status <> 'cancelled') AS total_orders
                 FROM restaurants r
                 ORDER BY r.id ASC;
@@ -2228,11 +1953,7 @@ def super_admin_list_restaurants():
             restaurants = cur.fetchall()
 
     tax_rate = float(get_setting("service_tax_percent", "5.0"))
-    return jsonify({
-        "restaurants": restaurants,
-        "service_tax_percent": tax_rate,
-        "tier_slabs": get_all_tiers_slab_config()
-    })
+    return jsonify({"restaurants": restaurants, "service_tax_percent": tax_rate})
 
 
 @app.route("/api/super-admin/restaurants/save", methods=["POST"])
@@ -2247,19 +1968,11 @@ def super_admin_save_restaurant():
     password = request.form.get("password", "").strip()
     image_url = request.form.get("image_url", "").strip()
     is_active = request.form.get("is_active", "true") == "true"
-    rzp_acc_id = request.form.get("razorpay_account_id", "").strip()
-    category_tier = _normalize_tier(request.form.get("category_tier", "middle"))
-    try:
-        comm_pct = max(0.0, min(100.0, float(request.form.get("commission_percent", "10.0"))))
-    except ValueError:
-        comm_pct = 10.0
 
     if not name:
         return jsonify({"error": "Restaurant name is required"}), 400
     if len(raw_code) != 3:
         return jsonify({"error": "Restaurant code must be exactly 3 letters/characters (e.g. GPH, KFC, Taj)"}), 400
-    if rzp_acc_id and not rzp_acc_id.startswith("acc_"):
-        return jsonify({"error": "Razorpay Linked Account ID must start with 'acc_'"}), 400
 
     final_photo_url = image_url
     if 'image_file' in request.files:
@@ -2273,7 +1986,6 @@ def super_admin_save_restaurant():
     try:
         with get_db() as conn:
             with conn.cursor() as cur:
-                ensure_route_schema(cur)
                 if rest_id:
                     rid = int(rest_id)
                     cur.execute("SELECT id FROM restaurants WHERE code = %s AND id <> %s;", (raw_code, rid))
@@ -2291,17 +2003,15 @@ def super_admin_save_restaurant():
                         p_hash = generate_password_hash(password)
                         cur.execute("""
                             UPDATE restaurants
-                            SET name = %s, code = %s, description = %s, photo_url = %s, password_hash = %s,
-                                is_active = %s, razorpay_account_id = %s, commission_percent = %s, category_tier = %s
+                            SET name = %s, code = %s, description = %s, photo_url = %s, password_hash = %s, is_active = %s
                             WHERE id = %s;
-                        """, (name, raw_code, description, final_photo_url, p_hash, is_active, rzp_acc_id, comm_pct, category_tier, rid))
+                        """, (name, raw_code, description, final_photo_url, p_hash, is_active, rid))
                     else:
                         cur.execute("""
                             UPDATE restaurants
-                            SET name = %s, code = %s, description = %s, photo_url = %s,
-                                is_active = %s, razorpay_account_id = %s, commission_percent = %s, category_tier = %s
+                            SET name = %s, code = %s, description = %s, photo_url = %s, is_active = %s
                             WHERE id = %s;
-                        """, (name, raw_code, description, final_photo_url, is_active, rzp_acc_id, comm_pct, category_tier, rid))
+                        """, (name, raw_code, description, final_photo_url, is_active, rid))
                 else:
                     if not password or len(password) < 4:
                         return jsonify({"error": "Please set a password (min 4 chars) for the new restaurant"}), 400
@@ -2315,10 +2025,10 @@ def super_admin_save_restaurant():
 
                     p_hash = generate_password_hash(password)
                     cur.execute("""
-                        INSERT INTO restaurants (name, code, description, photo_url, password_hash, kitchen_open, menu_version, is_active, razorpay_account_id, commission_percent, category_tier)
-                        VALUES (%s, %s, %s, %s, %s, TRUE, 1, %s, %s, %s, %s)
+                        INSERT INTO restaurants (name, code, description, photo_url, password_hash, kitchen_open, menu_version, is_active)
+                        VALUES (%s, %s, %s, %s, %s, TRUE, 1, %s)
                         RETURNING id;
-                    """, (name, raw_code, description, final_photo_url, p_hash, is_active, rzp_acc_id, comm_pct, category_tier))
+                    """, (name, raw_code, description, final_photo_url, p_hash, is_active))
                     new_rest = cur.fetchone()
 
                     # Seed default categories for the new restaurant
@@ -2334,36 +2044,6 @@ def super_admin_save_restaurant():
     except Exception as e:
         app.logger.exception("Save restaurant error: %s", e)
         return jsonify({"error": str(e)}), 500
-
-
-@app.route("/api/super-admin/order/reverse-transfer", methods=["POST"])
-def super_admin_reverse_transfer():
-    """Reverses a held Razorpay Route transfer if an order is cancelled/refunded before Wednesday payout."""
-    if not session.get("is_master_admin"):
-        return jsonify({"error": "Unauthorized"}), 401
-    if not client:
-        return jsonify({"error": "Razorpay client is not configured"}), 500
-
-    data = request.get_json() or {}
-    order_id = data.get("order_id")
-    if not order_id:
-        return jsonify({"error": "order_id is required"}), 400
-
-    with get_db() as conn:
-        with conn.cursor() as cur:
-            ensure_route_schema(cur)
-            cur.execute("SELECT id, rzp_transfer_id, restaurant_share::float FROM orders WHERE id = %s;", (int(order_id),))
-            row = cur.fetchone()
-            if not row or not row["rzp_transfer_id"]:
-                return jsonify({"error": "No Razorpay transfer found for this order"}), 404
-
-            try:
-                rev = client.transfer.reverse(row["rzp_transfer_id"], {"amount": int(round(row["restaurant_share"] * 100))})
-                cur.execute("UPDATE orders SET rzp_transfer_id = %s WHERE id = %s;", (f"{row['rzp_transfer_id']}_reversed", int(order_id)))
-                conn.commit()
-                return jsonify({"success": True, "reversal": rev})
-            except Exception as exc:
-                return jsonify({"error": f"Transfer reversal failed: {str(exc)}"}), 400
 
 
 @app.route("/api/super-admin/restaurants/delete", methods=["POST"])
@@ -2419,42 +2099,13 @@ def admin_service_tax_setting():
             val = float(tax_str)
         except Exception:
             val = 5.0
-        return jsonify({
-            "service_tax_percent": val,
-            "tier_slabs": get_all_tiers_slab_config()
-        })
+        return jsonify({"service_tax_percent": val})
 
+    # Only Super-Admin (master admin) can modify the global service tax
     if not session.get("is_master_admin"):
-        return jsonify({"error": "Unauthorized: Only Super Admin can update Platform Fee Slabs"}), 401
+        return jsonify({"error": "Unauthorized: Only Super Admin can update Service Tax"}), 401
 
     data = request.get_json() or {}
-    if "tier" in data:
-        tier = _normalize_tier(data.get("tier"))
-        current_cfg = get_tier_slab_config(tier)
-        new_partial = _sanitize_tax_slabs(data.get("partial_slabs"), current_cfg["partial"]) if "partial_slabs" in data else current_cfg["partial"]
-        new_complete = _sanitize_tax_slabs(data.get("complete_slabs"), current_cfg["complete"]) if "complete_slabs" in data else current_cfg["complete"]
-
-        with get_db() as conn:
-            with conn.cursor() as cur:
-                cur.execute("""
-                    INSERT INTO system_settings (key, value)
-                    VALUES (%s, %s)
-                    ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value;
-                """, (f"fee_slabs_{tier}_partial", json.dumps(new_partial)))
-                cur.execute("""
-                    INSERT INTO system_settings (key, value)
-                    VALUES (%s, %s)
-                    ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value;
-                """, (f"fee_slabs_{tier}_complete", json.dumps(new_complete)))
-                conn.commit()
-
-        return jsonify({
-            "success": True,
-            "tier": tier,
-            "slabs": {"partial": new_partial, "complete": new_complete},
-            "tier_slabs": get_all_tiers_slab_config()
-        })
-
     try:
         new_val = max(0.0, float(data.get("service_tax_percent", 5.0)))
     except Exception:
@@ -2469,7 +2120,7 @@ def admin_service_tax_setting():
             """, (str(new_val),))
             conn.commit()
 
-    return jsonify({"success": True, "service_tax_percent": new_val, "tier_slabs": get_all_tiers_slab_config()})
+    return jsonify({"success": True, "service_tax_percent": new_val})
 
 
 # ==========================================
@@ -2984,38 +2635,6 @@ def admin_toggle_kitchen():
             conn.commit()
 
     return jsonify({"success": True, "kitchen_open": bool(row["kitchen_open"]) if row else True})
-
-
-@app.route("/api/admin/packing-cost", methods=["GET", "POST"])
-def admin_parcel_packing_cost():
-    r_id = _require_restaurant_admin()
-    if not r_id:
-        return jsonify({"error": "Unauthorized"}), 401
-
-    with get_db() as conn:
-        with conn.cursor() as cur:
-            ensure_route_schema(cur)
-            if request.method == "GET":
-                cur.execute("SELECT COALESCE(parcel_packing_cost, 0.00)::float AS parcel_packing_cost FROM restaurants WHERE id = %s;", (r_id,))
-                row = cur.fetchone()
-                return jsonify({"parcel_packing_cost": row["parcel_packing_cost"] if row else 0.0})
-
-            data = request.get_json() or {}
-            try:
-                new_cost = max(0.0, round(float(data.get("parcel_packing_cost", 0.0)), 2))
-            except (TypeError, ValueError):
-                return jsonify({"error": "Invalid packing cost"}), 400
-
-            cur.execute("""
-                UPDATE restaurants
-                SET parcel_packing_cost = %s
-                WHERE id = %s
-                RETURNING parcel_packing_cost::float;
-            """, (new_cost, r_id))
-            updated = cur.fetchone()
-            conn.commit()
-
-    return jsonify({"success": True, "parcel_packing_cost": updated["parcel_packing_cost"] if updated else new_cost})
 
 
 @app.route("/api/admin/order/update-status", methods=["POST"])
