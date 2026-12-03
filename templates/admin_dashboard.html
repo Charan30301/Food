@@ -638,6 +638,7 @@
                 <button class="dropdown-item" onclick="window.location.href='/admin/menu'"><span>📋 Edit Menu & Add Food</span></button>
                 <button class="dropdown-item" onclick="openPhotosModal()"><span>🖼️ Uploaded Photos</span></button>
                 <button class="dropdown-item" onclick="openCategoriesModal()"><span>🏷️ Category List</span></button>
+                <button class="dropdown-item" onclick="openPackingCostModal()"><span>📦 Parcel Packing Cost</span></button>
                 <button class="dropdown-item" onclick="switchRestaurant()"><span>🔄 Switch Restaurant</span></button>
                 <button class="dropdown-item" onclick="toggleSoundSetting()">
                     <span>🔔 Alert Chime</span>
@@ -796,6 +797,25 @@
     </div>
 
 
+
+    <div class="modal-overlay" id="packingCostModal">
+        <div class="modal-box" style="max-width:390px;">
+            <div class="modal-header-row">
+                <h3>📦 Parcel Packing Cost</h3>
+                <button class="modal-close-icon" onclick="closePackingCostModal()">&times;</button>
+            </div>
+            <p style="font-size:0.82rem; color:var(--text-muted); margin-bottom:0.5rem;">
+                Set the extra packing fee (in ₹) added automatically when a customer selects <strong>Parcel</strong> at checkout:
+            </p>
+            <div class="password-field-container">
+                <input type="number" step="0.01" min="0" id="parcelPackingCostInput" class="large-password-input" style="padding-right:1rem;" placeholder="e.g. 15.00" />
+            </div>
+            <div class="modal-buttons">
+                <button class="btn-secondary" onclick="closePackingCostModal()">Cancel</button>
+                <button class="btn-primary" onclick="saveParcelPackingCost()">Save Packing Cost</button>
+            </div>
+        </div>
+    </div>
 
     <div class="modal-overlay" id="passwordModal">
         <div class="modal-box" style="max-width:390px;">
@@ -1382,6 +1402,35 @@
                 const data = await res.json();
                 if (data.success) await loadAdminCategories();
             } catch (e) {}
+        }
+
+        async function openPackingCostModal() {
+            document.getElementById("profileDropdown").classList.remove("show");
+            document.getElementById("packingCostModal").classList.add("open");
+            try {
+                const res = await fetch("/api/admin/packing-cost", { cache: "no-store" });
+                const data = await res.json();
+                if (data.parcel_packing_cost !== undefined) {
+                    document.getElementById("parcelPackingCostInput").value = Number(data.parcel_packing_cost).toFixed(2);
+                }
+            } catch (e) {}
+        }
+        function closePackingCostModal() { document.getElementById("packingCostModal").classList.remove("open"); }
+
+        async function saveParcelPackingCost() {
+            const val = parseFloat(document.getElementById("parcelPackingCostInput").value);
+            if (isNaN(val) || val < 0) return alert("Enter a valid packing cost (0 or more).");
+            const res = await fetch("/api/admin/packing-cost", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ parcel_packing_cost: val })
+            });
+            const data = await res.json();
+            if (data.success) {
+                closePackingCostModal();
+            } else {
+                alert(data.error || "Failed to save packing cost");
+            }
         }
 
         function openPasswordModal() {
