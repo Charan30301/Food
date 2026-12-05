@@ -36,6 +36,158 @@
       .auth-layout { justify-content:center !important; }
       .hero-copy { text-align:center; align-items:center; padding-bottom:22px !important; }
       .auth-sheet { width:min(100% - 40px, 440px); border-radius:24px !important; }
+      
+/* ==========================================
+   YAMCHA DESKTOP GLASSMORPHISM DESIGN
+   Desktop only — 901px and above
+   ========================================== */
+
+@media (min-width: 901px) {
+
+    /* Main desktop layout */
+    .auth-layout {
+        display: grid !important;
+        grid-template-columns: 1.1fr 0.9fr;
+        align-items: center;
+        justify-content: stretch !important;
+        min-height: 100vh;
+        padding: 45px 5%;
+        gap: 35px;
+    }
+
+    /* Background image */
+    #authBackground {
+        filter: brightness(0.38) !important;
+        background-position: center;
+    }
+
+    /* Left welcome section */
+    .hero-copy {
+        text-align: left !important;
+        align-items: flex-start !important;
+        justify-content: center;
+        padding: 40px !important;
+        gap: 20px;
+    }
+
+    .hero-copy h1 {
+        font-size: clamp(48px, 5vw, 76px);
+        line-height: 1.08;
+        font-weight: 700;
+        color: #ffffff;
+        max-width: 650px;
+    }
+
+    .hero-copy h1::after {
+        content: "";
+        display: block;
+        width: 85px;
+        height: 5px;
+        margin-top: 22px;
+        background: #FA5A38;
+        border-radius: 20px;
+    }
+
+    .hero-copy p {
+        font-size: 19px;
+        line-height: 1.7;
+        color: rgba(255,255,255,0.85);
+    }
+
+    /* Right login section */
+    .auth-layout > main {
+        width: 100%;
+        align-items: center;
+    }
+
+    /* Glass login card */
+    .auth-sheet {
+        width: min(100%, 540px) !important;
+        border-radius: 28px !important;
+        border: 1px solid rgba(255,255,255,0.35) !important;
+
+        background: rgba(35,22,17,0.76) !important;
+
+        backdrop-filter: blur(22px);
+        -webkit-backdrop-filter: blur(22px);
+
+        color: #ffffff !important;
+        padding: 45px !important;
+        gap: 30px !important;
+
+        box-shadow: 0 25px 80px rgba(0,0,0,0.5);
+    }
+
+    /* Hide the small mobile handle */
+    .auth-sheet > div:first-child {
+        display: none;
+    }
+
+    /* Yamcha title */
+    .auth-sheet h2 {
+        font-size: 52px !important;
+        color: #ffffff !important;
+    }
+
+    .auth-sheet .text-xs {
+        color: #FA5A38;
+    }
+
+    /* Google sign-in description */
+    #googleSection p {
+        color: rgba(255,255,255,0.75) !important;
+    }
+
+    /* Username field */
+    .auth-sheet label {
+        background: rgba(255,255,255,0.08) !important;
+        border-color: rgba(255,255,255,0.3) !important;
+    }
+
+    .auth-sheet label span {
+        color: #ffffff;
+    }
+
+    .auth-input {
+        color: #ffffff !important;
+    }
+
+    .auth-input::placeholder {
+        color: rgba(255,255,255,0.5);
+    }
+
+    /* Registration success message */
+    #usernameForm > div:first-child {
+        background: rgba(22,163,74,0.18) !important;
+        border-color: rgba(74,222,128,0.35) !important;
+        color: #bbf7d0 !important;
+    }
+
+    /* Continue button */
+    #usernameForm button {
+        background: linear-gradient(
+            100deg,
+            #FA5A38,
+            #F04420
+        ) !important;
+
+        padding: 17px !important;
+        font-size: 16px !important;
+        box-shadow: 0 8px 25px rgba(250,90,56,0.25);
+    }
+
+    #usernameForm button:hover {
+        background: #ff7655 !important;
+        transform: translateY(-2px);
+    }
+
+    /* Error message */
+    #errorBox {
+        color: #fecaca;
+        background: rgba(220,38,38,0.15);
+    }
+}
+
     }
   </style>
   <script src="/static/js/pwa.js" defer></script>
