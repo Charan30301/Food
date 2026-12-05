@@ -463,8 +463,12 @@
     <div class="cart-list" id="cartItemsList"></div>
 
     <div class="bill-card" id="billBox" style="display:none;">
-        <div class="bill-total">
-            <span>Items Cost</span>
+        <div id="parcelChargeNotice" style="display:none; justify-content:space-between; align-items:center; font-size:0.86rem; font-weight:700; color:#92400e; background:#fef3c7; border:1px solid #fde68a; border-radius:10px; padding:0.55rem 0.75rem; margin-bottom:0.65rem;">
+            <span>📦 Parcel Packing Fee Added</span>
+            <span id="parcelChargeAmountLabel">+₹0.00</span>
+        </div>
+        <div class="bill-total" style="border-top:none; padding-top:0; margin-top:0;">
+            <span id="itemsCostMainTitle">Items Cost</span>
             <span id="totalPayableLabel">₹0.00</span>
         </div>
 
@@ -543,7 +547,6 @@
 </div>
 
 <script>
-    const IS_TEST_MODE = JSON.parse('{{ test_mode|tojson|safe }}');
     let RZP_KEY_ID = JSON.parse('{{ rzp_key|tojson|safe }}');
     const USER_EMAIL = JSON.parse('{{ email|tojson|safe }}');
     const USER_NAME = JSON.parse('{{ username|tojson|safe }}');
@@ -622,6 +625,23 @@
 
     function updateDisplayedItemsCost() {
         const lbl = document.getElementById('totalPayableLabel');
+        const titleLbl = document.getElementById('itemsCostMainTitle');
+        const noticeBox = document.getElementById('parcelChargeNotice');
+        const noticeAmt = document.getElementById('parcelChargeAmountLabel');
+        const packVal = (currentActiveOrder && currentActiveOrder.packing_cost !== undefined && Number(currentActiveOrder.packing_cost) > 0)
+            ? Number(currentActiveOrder.packing_cost)
+            : (selectedOrderType === 'parcel' ? Number(parcelPackingCost || 0) : 0);
+
+        if (noticeBox && noticeAmt) {
+            if (selectedOrderType === 'parcel' && packVal > 0) {
+                noticeBox.style.display = 'flex';
+                noticeAmt.textContent = `+₹${packVal.toFixed(2)}`;
+                if (titleLbl) titleLbl.textContent = 'Items Cost (Incl. Packing)';
+            } else {
+                noticeBox.style.display = 'none';
+                if (titleLbl) titleLbl.textContent = 'Items Cost';
+            }
+        }
         if (lbl) {
             lbl.textContent = `₹${getEffectiveItemsCost().toFixed(2)}`;
         }
@@ -1084,35 +1104,8 @@
     }
 
     async function launchPaymentFlow(orderData) {
-        if (IS_TEST_MODE) {
-            try {
-                const verifyRes = await fetch('/api/payment/verify', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        razorpay_order_id: orderData.gateway_order_id || `test_order_${orderData.order_id}`,
-                        razorpay_payment_id: `pay_test_${Date.now()}`,
-                        razorpay_signature: "test_mode_bypass_signature"
-                    })
-                });
-                const verifyData = await verifyRes.json();
-                if (verifyData.success) {
-                    window.location.href = "/menu";
-                } else {
-                    showThemedPopup({
-                        title: "Test Payment Failed",
-                        message: verifyData.error || "Unable to verify test payment.",
-                        icon: "❌",
-                        onResolve: () => { setPayNowUI(); }
-                    });
-                }
-            } catch (e) {
-                setPayNowUI();
-            }
-            return;
-        }
-
-        if (!RZP_KEY_ID || RZP_KEY_ID === "" || RZP_KEY_ID === "null") {
+        const activeKeyCheck = orderData.rzp_key || RZP_KEY_ID;
+        if (!activeKeyCheck || activeKeyCheck === "" || activeKeyCheck === "null") {
             showThemedPopup({
                 title: "Configuration Error",
                 message: "Razorpay Key ID is not configured on the server. Please add RAZORPAY_KEY_ID in server environment variables.",

@@ -1324,7 +1324,10 @@
                             </div>
                             <div class="order-items-box">${itemsHtml}</div>
                             <div class="order-total-line" style="color:#b92c2c;"><span>Collect (${remPct}% Balance)</span><span>₹${collectAmt}</span></div>
-                            <button class="btn-counter-complete" onclick="event.stopPropagation(); markCounterPaymentComplete(${order.id}, '${collectAmt}')">✓ Payment Completed</button>
+                            <div class="btn-card-grid">
+                                <button class="btn-counter-complete" onclick="event.stopPropagation(); markCounterPaymentComplete(${order.id}, '${collectAmt}')">✓ Paid</button>
+                                <button class="btn-action btn-cancel" onclick="event.stopPropagation(); cancelOrderWithPrompt(${order.id})">Cancel</button>
+                            </div>
                         `;
                         counterGrid.appendChild(card);
                     });
@@ -1361,7 +1364,10 @@
                                 </div>
                                 <div class="order-items-box">${itemsHtml}</div>
                                 <div class="order-total-line" style="color:#b92c2c;"><span>Collect Full (No Tax)</span><span>₹${fullBaseAmt}</span></div>
-                                <button class="btn-counter-complete" onclick="event.stopPropagation(); markCounterPaymentComplete(${order.id}, '${fullBaseAmt}')">✓ Payment Completed</button>
+                                <div class="btn-card-grid">
+                                    <button class="btn-counter-complete" onclick="event.stopPropagation(); markCounterPaymentComplete(${order.id}, '${fullBaseAmt}')">✓ Paid</button>
+                                    <button class="btn-action btn-cancel" onclick="event.stopPropagation(); cancelOrderWithPrompt(${order.id})">Cancel</button>
+                                </div>
                             `;
                             fullCounterGrid.appendChild(card);
                         });
@@ -1511,6 +1517,17 @@
 
             if (isNaN(packingCost) || packingCost < 0) return alert("Enter a valid parcel packing cost (>= 0).");
             if (isNaN(advancePct) || advancePct < 1 || advancePct > 100) return alert("Confirmation advance % must be between 1 and 100.");
+
+            const hasExistingSec = document.getElementById("recSecretBadge").textContent.includes("Encrypted");
+            const hasExistingWh = document.getElementById("recWebhookBadge").textContent.includes("Encrypted");
+            if (keyId || keySecret || webhookSecret) {
+                const okKid = Boolean(keyId);
+                const okSec = Boolean(keySecret) || hasExistingSec;
+                const okWh = Boolean(webhookSecret) || hasExistingWh;
+                if (!okKid || !okSec || !okWh) {
+                    return alert("Please enter all three Razorpay credentials (Key ID, Key Secret, and Webhook Secret) together before saving.");
+                }
+            }
 
             try {
                 const res = await fetch("/api/admin/settings/restaurant-finance", {

@@ -626,6 +626,20 @@
 
         async function saveRestaurant(e) {
             e.preventDefault();
+            const editId = document.getElementById("editRestId").value.trim();
+            const keyId = document.getElementById("restRzpKeyIdInput").value.trim();
+            const keySec = document.getElementById("restRzpSecretInput").value.trim();
+            const keyWh = document.getElementById("restRzpWebhookInput").value.trim();
+            if (keyId || keySec || keyWh) {
+                const existingRest = editId ? cachedRestaurants.find(item => String(item.id) === editId) : null;
+                const sameKeyId = existingRest && (existingRest.razorpay_key_id || "").trim() === keyId;
+                const okKid = Boolean(keyId);
+                const okSec = Boolean(keySec) || Boolean(sameKeyId && existingRest.has_key_secret);
+                const okWh = Boolean(keyWh) || Boolean(sameKeyId && existingRest.has_webhook_secret);
+                if (!okKid || !okSec || !okWh) {
+                    return alert("Please enter all three Razorpay credentials (Key ID, Key Secret, and Webhook Secret) together before saving.");
+                }
+            }
             const form = document.getElementById("restForm");
             const res = await fetch("/api/super-admin/restaurants/save", {
                 method: "POST",

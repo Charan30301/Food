@@ -35,8 +35,6 @@ except ModuleNotFoundError:
 app = Flask(__name__)
 app.secret_key = os.environ.get("FLASK_SECRET_KEY", os.urandom(32).hex())
 
-TEST_MODE = False
-
 GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "").strip()
 
 try:
@@ -755,7 +753,6 @@ def cart_page():
         email=session["user_email"],
         username=session.get("username", "Guest"),
         rzp_key=active_key,
-        test_mode=TEST_MODE,
         restaurant=rest,
         parcel_packing_cost=float(rest.get("parcel_packing_cost", 0.0)),
         advance_percent=float(rest.get("advance_percent", 20.0)),
@@ -1108,21 +1105,31 @@ def update_cart():
             current_code = cart_row["cart_code"] if cart_row else ""
             cart_dict = parse_cart_code(current_code)
 
+            cur.execute("SELECT id, price::float, is_active FROM menu_items WHERE id = %s AND restaurant_id = %s;", (item_id, int(restaurant_id)))
+            target_item = cur.fetchone()
+            if delta > 0 and (not target_item or not target_item["is_active"]):
+                return jsonify({"error": "This item is currently unavailable for this restaurant."}), 400
+
             new_qty = cart_dict.get(item_id, 0) + delta
             if new_qty > 0:
                 cart_dict[item_id] = new_qty
             else:
                 cart_dict.pop(item_id, None)
 
-            new_code = build_cart_code(cart_dict)
             total_price = 0.0
+            valid_cart_dict = {}
 
             if cart_dict:
                 item_ids = list(cart_dict.keys())
-                cur.execute("SELECT id, price::float FROM menu_items WHERE id = ANY(%s::int[]) AND restaurant_id = %s;", (item_ids, int(restaurant_id)))
+                cur.execute("SELECT id, price::float FROM menu_items WHERE id = ANY(%s::int[]) AND restaurant_id = %s AND is_active = TRUE;", (item_ids, int(restaurant_id)))
                 prices = {row["id"]: row["price"] for row in cur.fetchall()}
                 for i_id, qty in cart_dict.items():
-                    total_price += prices.get(i_id, 0.0) * qty
+                    if i_id in prices and qty > 0:
+                        valid_cart_dict[i_id] = qty
+                        total_price += prices[i_id] * qty
+
+            cart_dict = valid_cart_dict
+            new_code = build_cart_code(cart_dict)
 
             cur.execute("""
                 INSERT INTO carts (user_email, restaurant_id, cart_code, total_price, updated_at)
@@ -1421,7 +1428,26 @@ def submit_order_request():
                 cur.execute("SELECT cart_code, total_price::float FROM carts WHERE user_email = %s AND restaurant_id = %s;", (user_email, int(restaurant_id)))
                 cart = cur.fetchone()
 
-                if not cart or not cart["cart_code"] or cart["total_price"] <= 0:
+                if not cart or not cart["cart_code"]:
+                    return jsonify({"error": "Your cart is empty."}), 400
+
+                parsed_cart = parse_cart_code(cart["cart_code"])
+                if not parsed_cart:
+                    return jsonify({"error": "Your cart is empty."}), 400
+
+                cur.execute("SELECT id, item_name, price::float, is_active FROM menu_items WHERE id = ANY(%s::int[]) AND restaurant_id = %s;", (list(parsed_cart.keys()), int(restaurant_id)))
+                menu_rows = {r["id"]: r for r in cur.fetchall()}
+                items_only_amt = 0.0
+                for i_id, qty in parsed_cart.items():
+                    m_item = menu_rows.get(i_id)
+                    if not m_item:
+                        return jsonify({"error": "One or more items in your cart do not belong to this restaurant."}), 400
+                    if not m_item["is_active"]:
+                        return jsonify({"error": f"'{m_item['item_name']}' is currently unavailable. Please remove it from your cart."}), 400
+                    items_only_amt += float(m_item["price"]) * int(qty)
+
+                items_only_amt = round(items_only_amt, 2)
+                if items_only_amt <= 0:
                     return jsonify({"error": "Your cart is empty."}), 400
 
                 cur.execute("""
@@ -1433,7 +1459,6 @@ def submit_order_request():
                 daily_num = get_next_daily_order_number(cur, restaurant_id)
                 token_str = format_token_str(daily_num, rest["code"])
                 temp_gw_id = f"init_{os.urandom(8).hex()}"
-                items_only_amt = round(float(cart["total_price"]), 2)
                 packing_cost = round(float(rest.get("parcel_packing_cost", 0.0)), 2) if order_type == "parcel" else 0.0
                 adv_pct = round(float(rest.get("advance_percent", 20.0)), 2)
                 comm_pct = round(float(rest.get("commission_percent", 0.0)), 2)
@@ -1534,7 +1559,7 @@ def select_payment_method():
             items_amount = 0.0
 
             if item_ids:
-                cur.execute("SELECT id, price::float FROM menu_items WHERE id = ANY(%s::int[]);", (item_ids,))
+                cur.execute("SELECT id, price::float FROM menu_items WHERE id = ANY(%s::int[]) AND restaurant_id = %s;", (item_ids, int(order["restaurant_id"])))
                 prices = {row["id"]: row["price"] for row in cur.fetchall()}
                 for i_id, qty in parsed.items():
                     items_amount += prices.get(i_id, 0.0) * qty
@@ -1634,8 +1659,8 @@ def verify_razorpay_payment():
     rzp_payment_id = data.get("razorpay_payment_id")
     rzp_signature = data.get("razorpay_signature")
 
-    if not (rzp_order_id and rzp_payment_id):
-        return jsonify({"success": False, "error": "Missing payment details"}), 400
+    if not (rzp_order_id and rzp_payment_id and rzp_signature):
+        return jsonify({"success": False, "error": "Missing payment verification details"}), 400
 
     order_record = None
     rest_info = None
@@ -1647,43 +1672,32 @@ def verify_razorpay_payment():
             cur.execute("ALTER TABLE orders ADD COLUMN IF NOT EXISTS token_display VARCHAR(30) DEFAULT '';")
             cur.execute("""
                 SELECT id, restaurant_id, daily_order_number, COALESCE(token_display, '') AS token_display,
-                       payment_status, user_email,
+                       payment_status, user_email, gateway_order_id,
                        COALESCE(payment_method, 'online') AS payment_method,
+                       COALESCE(total_amount, 0)::float AS total_amount,
                        COALESCE(advance_amount, 0)::float AS advance_amount,
                        COALESCE(counter_due_amount, 0)::float AS counter_due_amount,
                        COALESCE(advance_percent, 20.0)::float AS advance_percent
                 FROM orders 
-                WHERE gateway_order_id = %s;
-            """, (rzp_order_id,))
+                WHERE gateway_order_id = %s AND user_email = %s;
+            """, (rzp_order_id, user_email))
             existing = cur.fetchone()
 
             if not existing:
-                cur.execute("""
-                    SELECT id, restaurant_id, daily_order_number, COALESCE(token_display, '') AS token_display,
-                           payment_status, user_email,
-                           COALESCE(payment_method, 'online') AS payment_method,
-                           COALESCE(advance_amount, 0)::float AS advance_amount,
-                           COALESCE(counter_due_amount, 0)::float AS counter_due_amount,
-                           COALESCE(advance_percent, 20.0)::float AS advance_percent
-                    FROM orders 
-                    WHERE user_email = %s AND payment_status NOT IN ('paid', 'partial') AND order_status IN ('placed', 'accepted', 'preparing')
-                    ORDER BY created_at DESC LIMIT 1;
-                """, (user_email,))
-                existing = cur.fetchone()
-
-            if not existing:
-                return jsonify({"success": False, "error": "Order not found in database"}), 404
-
-            if existing["user_email"] != user_email:
-                return jsonify({"success": False, "error": "Unauthorized order access"}), 403
+                return jsonify({"success": False, "error": "Matching Razorpay order not found"}), 404
 
             if existing["payment_status"] in ('paid', 'partial'):
                 return jsonify({"success": True, "message": "Order payment already verified."})
 
-            r_key_id, r_secret, _, r_cli = get_restaurant_razorpay_credentials(cur, existing["restaurant_id"])
-            is_valid = False
+            if existing.get("payment_method") not in ("online", "counter"):
+                return jsonify({"success": False, "error": "Invalid online payment method on order."}), 400
 
-            if r_cli and r_secret and rzp_signature:
+            r_key_id, r_secret, _, r_cli = get_restaurant_razorpay_credentials(cur, existing["restaurant_id"])
+            if not r_secret:
+                return jsonify({"success": False, "error": "Razorpay secret is not configured for this restaurant."}), 500
+
+            is_valid = False
+            if r_cli:
                 try:
                     r_cli.utility.verify_payment_signature({
                         'razorpay_order_id': rzp_order_id,
@@ -1695,15 +1709,10 @@ def verify_razorpay_payment():
                     app.logger.warning("Razorpay utility signature mismatch: %s", e)
                     is_valid = False
 
-            if not is_valid and r_secret and rzp_signature:
+            if not is_valid:
                 msg = f"{rzp_order_id}|{rzp_payment_id}".encode('utf-8')
                 generated = hmac.new(r_secret.encode('utf-8'), msg, hashlib.sha256).hexdigest()
                 is_valid = hmac.compare_digest(generated, rzp_signature)
-
-            if not is_valid:
-                if TEST_MODE or ((r_key_id.startswith("rzp_test_") or not r_secret) and rzp_payment_id.startswith("pay_")):
-                    app.logger.info("Test mode payment accepted for ID: %s", rzp_payment_id)
-                    is_valid = True
 
             if not is_valid:
                 return jsonify({"success": False, "error": "Gateway signature verification failed."}), 400
@@ -1761,12 +1770,29 @@ def razorpay_webhook(restaurant_id=None):
     webhook_body = request.data.decode("utf-8")
     webhook_signature = request.headers.get("X-Razorpay-Signature", "")
 
-    wh_secret = RAZORPAY_WEBHOOK_SECRET
-    wh_client = client
-    if restaurant_id is not None:
+    try:
+        event_payload = json.loads(webhook_body)
+    except Exception:
+        return jsonify({"error": "Invalid JSON payload"}), 400
+
+    payment_entity = event_payload.get("payload", {}).get("payment", {}).get("entity", {})
+    rzp_order_id = payment_entity.get("order_id")
+
+    resolved_rid = restaurant_id
+    if resolved_rid is None and rzp_order_id:
         with get_db() as conn:
             with conn.cursor() as cur:
-                _, _, wh_secret, wh_client = get_restaurant_razorpay_credentials(cur, restaurant_id)
+                cur.execute("SELECT restaurant_id FROM orders WHERE gateway_order_id = %s LIMIT 1;", (rzp_order_id,))
+                o_row = cur.fetchone()
+                if o_row:
+                    resolved_rid = int(o_row["restaurant_id"])
+
+    wh_secret = RAZORPAY_WEBHOOK_SECRET
+    wh_client = client
+    if resolved_rid is not None:
+        with get_db() as conn:
+            with conn.cursor() as cur:
+                _, _, wh_secret, wh_client = get_restaurant_razorpay_credentials(cur, resolved_rid)
 
     if not wh_secret or not wh_client:
         return jsonify({"status": "ignored"}), 200
@@ -1776,7 +1802,6 @@ def razorpay_webhook(restaurant_id=None):
     except Exception:
         return jsonify({"error": "Invalid webhook signature"}), 400
 
-    event_payload = json.loads(webhook_body)
     event_type = event_payload.get("event")
 
     if event_type == "payment.captured":
@@ -1990,11 +2015,10 @@ def _check_master_password(password):
         with conn.cursor() as cur:
             cur.execute("SELECT password_hash FROM admin_auth WHERE username = 'admin';")
             row = cur.fetchone()
-    if not row and password == "adminpassword123":
-        return True
-    if row and (check_password_hash(row["password_hash"], password) or password == "adminpassword123"):
-        return True
-    return False
+    if row:
+        return check_password_hash(row["password_hash"], password)
+    fallback_env_pwd = os.environ.get("SUPER_ADMIN_DEFAULT_PASSWORD", "adminpassword123").strip()
+    return bool(fallback_env_pwd) and hmac.compare_digest(password, fallback_env_pwd)
 
 
 def _get_all_restaurants_for_login():
@@ -2263,6 +2287,8 @@ def super_admin_save_restaurant():
     rzp_key_secret = request.form.get("razorpay_key_secret", "").strip()
     rzp_webhook_secret = request.form.get("razorpay_webhook_secret", "").strip()
 
+    any_rzp_entered = bool(rzp_key_id or rzp_key_secret or rzp_webhook_secret)
+
     if not name:
         return jsonify({"error": "Restaurant name is required"}), 400
     if len(raw_code) != 3:
@@ -2289,6 +2315,15 @@ def super_admin_save_restaurant():
                 _ensure_restaurant_finance_columns(cur)
                 if rest_id:
                     rid = int(rest_id)
+                    cur.execute("SELECT id, COALESCE(razorpay_key_id, '') AS existing_kid, (COALESCE(razorpay_key_secret_enc, '') <> '') AS has_sec, (COALESCE(razorpay_webhook_secret_enc, '') <> '') AS has_wh FROM restaurants WHERE id = %s;", (rid,))
+                    ex_rzp = cur.fetchone()
+                    if any_rzp_entered:
+                        has_kid_after = bool(rzp_key_id)
+                        has_sec_after = bool(rzp_key_secret) or (ex_rzp and ex_rzp["has_sec"] and rzp_key_id == (ex_rzp["existing_kid"] or "").strip())
+                        has_wh_after = bool(rzp_webhook_secret) or (ex_rzp and ex_rzp["has_wh"] and rzp_key_id == (ex_rzp["existing_kid"] or "").strip())
+                        if not (has_kid_after and has_sec_after and has_wh_after):
+                            return jsonify({"error": "Please enter all three Razorpay credentials (Key ID, Key Secret, and Webhook Secret) together."}), 400
+
                     cur.execute("SELECT id FROM restaurants WHERE code = %s AND id <> %s;", (raw_code, rid))
                     if cur.fetchone():
                         return jsonify({"error": f"Code '{raw_code}' is already used by another restaurant."}), 400
@@ -2320,6 +2355,9 @@ def super_admin_save_restaurant():
                             WHERE id = %s;
                         """, (name, raw_code, description, final_photo_url, is_active, parcel_packing_cost, advance_percent, commission_percent, allow_full_counter_payment, rzp_key_id, enc_secret, enc_secret, enc_webhook, enc_webhook, rid))
                 else:
+                    if any_rzp_entered and not (rzp_key_id and rzp_key_secret and rzp_webhook_secret):
+                        return jsonify({"error": "Please enter all three Razorpay credentials (Key ID, Key Secret, and Webhook Secret) together."}), 400
+
                     if not password or len(password) < 4:
                         return jsonify({"error": "Please set a password (min 4 chars) for the new restaurant"}), 400
 
@@ -2524,6 +2562,8 @@ def admin_restaurant_finance_settings():
     rzp_key_secret = str(data.get("razorpay_key_secret", "")).strip()
     rzp_webhook_secret = str(data.get("razorpay_webhook_secret", "")).strip()
 
+    any_rzp_entered = bool(rzp_key_id or rzp_key_secret or rzp_webhook_secret)
+
     try:
         enc_secret = encrypt_secret(rzp_key_secret) if rzp_key_secret else ""
         enc_webhook = encrypt_secret(rzp_webhook_secret) if rzp_webhook_secret else ""
@@ -2533,6 +2573,20 @@ def admin_restaurant_finance_settings():
     with get_db() as conn:
         with conn.cursor() as cur:
             _ensure_restaurant_finance_columns(cur)
+            cur.execute("""
+                SELECT COALESCE(razorpay_key_id, '') AS existing_kid,
+                       (COALESCE(razorpay_key_secret_enc, '') <> '') AS has_sec,
+                       (COALESCE(razorpay_webhook_secret_enc, '') <> '') AS has_wh
+                FROM restaurants WHERE id = %s;
+            """, (r_id,))
+            ex_rzp = cur.fetchone()
+            if any_rzp_entered:
+                has_kid_after = bool(rzp_key_id)
+                has_sec_after = bool(rzp_key_secret) or (ex_rzp and ex_rzp["has_sec"] and rzp_key_id == (ex_rzp["existing_kid"] or "").strip())
+                has_wh_after = bool(rzp_webhook_secret) or (ex_rzp and ex_rzp["has_wh"] and rzp_key_id == (ex_rzp["existing_kid"] or "").strip())
+                if not (has_kid_after and has_sec_after and has_wh_after):
+                    return jsonify({"error": "Please enter all three Razorpay credentials (Key ID, Key Secret, and Webhook Secret) together."}), 400
+
             cur.execute("""
                 UPDATE restaurants
                 SET parcel_packing_cost = %s,
@@ -2954,6 +3008,8 @@ def admin_statistics():
                             CASE
                                 WHEN payment_status = 'paid' AND payment_method IN ('online', 'counter')
                                     THEN COALESCE(tax_amount, 0) + COALESCE(commission_amount, 0)
+                                WHEN payment_status = 'partial' AND payment_method = 'counter'
+                                    THEN COALESCE(tax_amount, 0)
                                 ELSE 0
                             END
                         ), 0)::float AS tax_collected
@@ -3006,6 +3062,8 @@ def admin_statistics():
                                CASE
                                    WHEN o.payment_status = 'paid' AND o.payment_method IN ('online', 'counter')
                                        THEN COALESCE(o.tax_amount, 0) + COALESCE(o.commission_amount, 0)
+                                   WHEN o.payment_status = 'partial' AND o.payment_method = 'counter'
+                                       THEN COALESCE(o.tax_amount, 0)
                                    ELSE 0
                                END
                            ), 0)::float AS tax_collected
@@ -3044,6 +3102,8 @@ def admin_statistics():
                                CASE
                                    WHEN o.payment_status = 'paid' AND o.payment_method IN ('online', 'counter')
                                        THEN COALESCE(o.tax_amount, 0) + COALESCE(o.commission_amount, 0)
+                                   WHEN o.payment_status = 'partial' AND o.payment_method = 'counter'
+                                       THEN COALESCE(o.tax_amount, 0)
                                    ELSE 0
                                END
                            ), 0)::float AS tax_collected
@@ -3080,7 +3140,7 @@ def admin_statistics():
             pm = row["payment_method"]
             ps = row["payment_status"]
             # Commission applies to online & partial-counter orders (not 100% counter_full)
-            eff_comm = (row["commission_amount"] or 0.0) if pm in ("online", "counter") else 0.0
+            eff_comm = (row["commission_amount"] or 0.0) if (ps == "paid" and pm in ("online", "counter")) else 0.0
             tax_plus_comm = round((row["tax_amount"] or 0.0) + eff_comm, 2)
             today_orders.append({
                 "id": row["id"],
