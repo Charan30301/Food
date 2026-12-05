@@ -371,6 +371,128 @@
             font-weight: 800;
             cursor: pointer;
             margin-top: 0.9rem;
+            
+/* ===== YAMCHA MOBILE RESTAURANT DESIGN ===== */
+@media screen and (max-width: 768px) {
+
+    body {
+        background: #FFF8F6 !important;
+        color: #261814;
+        padding-bottom: 30px;
+    }
+
+    header {
+        padding: 14px 14px !important;
+        background: #FFF8F6 !important;
+        border-bottom: 1px solid #E1BFB5 !important;
+        box-shadow: 0 3px 12px rgba(60, 30, 20, .06);
+    }
+
+    .top-bar {
+        gap: 10px;
+    }
+
+    .search-input {
+        height: 46px !important;
+        border-radius: 14px !important;
+        background: #FFFFFF !important;
+        border: 1px solid #E1BFB5 !important;
+        font-size: 14px !important;
+    }
+
+    main {
+        margin: 18px auto !important;
+        padding: 0 14px !important;
+    }
+
+    .section-heading {
+        font-size: 1.05rem;
+        margin-bottom: 14px;
+        color: #261814;
+    }
+
+    .restaurants-grid {
+        grid-template-columns: 1fr !important;
+        gap: 16px !important;
+    }
+
+    .rest-card {
+        border: 1px solid #E1BFB5 !important;
+        border-radius: 18px !important;
+        background: #FFFFFF !important;
+        box-shadow: 0 5px 18px rgba(60, 30, 20, .07);
+        overflow: hidden;
+    }
+
+    .rest-card:active {
+        transform: scale(.985);
+    }
+
+    .rest-banner {
+        height: 185px !important;
+    }
+
+    .rest-banner img {
+        object-fit: cover;
+    }
+
+    .rest-code-pill {
+        background: #A83300;
+        color: #FFFFFF;
+        padding: 6px 12px;
+        border-radius: 20px;
+    }
+
+    .rest-status-pill {
+        padding: 6px 12px;
+        border-radius: 20px;
+    }
+
+    .rest-body {
+        padding: 14px !important;
+        gap: 8px;
+    }
+
+    .rest-title {
+        font-size: 1.15rem;
+        color: #261814;
+    }
+
+    .rest-desc {
+        font-size: .83rem;
+        line-height: 1.5;
+        color: #75645D;
+    }
+
+    .rest-footer {
+        padding: 12px 14px !important;
+        background: #FFF1ED !important;
+        border-top: 1px solid #E1BFB5;
+    }
+
+    .cart-pill {
+        background: #FFE9E3;
+        color: #A83300;
+        border: 1px solid #E1BFB5;
+        padding: 6px 10px;
+    }
+
+    .open-menu-cta {
+        color: #A83300;
+        font-weight: 900;
+    }
+
+    .active-orders-grid {
+        grid-template-columns: 1fr !important;
+        gap: 12px;
+    }
+
+    .active-order-card {
+        border-radius: 16px;
+    }
+
+}
+
         }
     </style>
     <script src="/static/js/pwa.js" defer></script>
