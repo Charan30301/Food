@@ -46,7 +46,7 @@
     <div id="authBackground"
          class="absolute inset-0 w-full h-full bg-cover bg-center bg-no-repeat"
          style="
-           background-image: url('/static/images/yamcha-signin-background.webp');
+           background-image: url('/static/images/yamcha_sign_in_background_chicken_nacho_bowls.jpeg');
            filter: brightness(0.48);
            z-index: 0;
          ">
@@ -139,6 +139,9 @@
         return;
       }
       document.getElementById("googleSection").classList.add("hidden");
+      // Change background to username/profile image
+      document.getElementById("authBackground").style.backgroundImage =
+          "url('/static/images/')";
       document.getElementById("subheading").textContent = "Finish your profile to preorder meals";
       document.getElementById("userEmailDisplay").textContent = verifiedEmail;
       const form = document.getElementById("usernameForm");
