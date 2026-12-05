@@ -891,6 +891,216 @@
         padding: 8px !important;
     }
 }
+        
+/* ===== YAMCHA DESKTOP MENU DESIGN ===== */
+@media screen and (min-width: 769px) {
+
+    body {
+        background: #FFF8F6 !important;
+        color: #261814 !important;
+        padding-bottom: 100px !important;
+    }
+
+    header {
+        background: #FFF8F6 !important;
+        border-bottom: 1px solid #E1BFB5 !important;
+        box-shadow: 0 3px 15px rgba(60, 30, 20, .05);
+        padding: 14px 0 !important;
+    }
+
+    .top-bar {
+        max-width: 1300px;
+        margin: auto;
+        padding: 0 30px;
+        gap: 20px;
+    }
+
+    .back-rest-btn {
+        background: #FFFFFF !important;
+        border: 1px solid #E1BFB5 !important;
+        color: #A83300 !important;
+        border-radius: 30px !important;
+        padding: 10px 18px !important;
+    }
+
+    .search-input {
+        background: #FFFFFF !important;
+        border: 1px solid #E1BFB5 !important;
+        border-radius: 30px !important;
+        height: 44px !important;
+        max-width: 480px;
+    }
+
+    .categories-container {
+        max-width: 1300px;
+        margin: 25px auto 18px !important;
+        padding: 0 30px !important;
+        gap: 12px !important;
+        overflow: visible !important;
+    }
+
+    .cat-btn {
+        background: #FFFFFF !important;
+        border: 1px solid #E1BFB5 !important;
+        color: #59413A !important;
+        border-radius: 30px !important;
+        padding: 11px 20px !important;
+        font-size: 14px !important;
+        font-weight: 700;
+        transition: all .2s ease;
+    }
+
+    .cat-btn:hover {
+        background: #FFF1ED !important;
+        border-color: #A83300 !important;
+        color: #A83300 !important;
+    }
+
+    .cat-btn.active {
+        background: #A83300 !important;
+        color: #FFFFFF !important;
+        border-color: #A83300 !important;
+        box-shadow: 0 4px 12px rgba(168, 51, 0, .18);
+    }
+
+    .menu-list {
+        max-width: 1300px;
+        width: calc(100% - 60px);
+        margin: 20px auto !important;
+        padding: 0 !important;
+        display: grid !important;
+        grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+        gap: 22px !important;
+    }
+
+    .item-card {
+        background: #FFFFFF !important;
+        border: 1px solid #E1BFB5 !important;
+        border-radius: 18px !important;
+        overflow: hidden;
+        box-shadow: 0 4px 15px rgba(60, 30, 20, .06);
+        transition: transform .2s ease, box-shadow .2s ease;
+    }
+
+    .item-card:hover {
+        transform: translateY(-5px);
+        box-shadow: 0 12px 25px rgba(60, 30, 20, .12);
+        border-color: #A83300 !important;
+    }
+
+    .photo-container {
+        height: 210px !important;
+        background: #FFE9E3 !important;
+        overflow: hidden;
+        position: relative;
+    }
+
+    .photo-container img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        transition: transform .35s ease;
+    }
+
+    .item-card:hover .photo-container img {
+        transform: scale(1.05);
+    }
+
+    .item-info {
+        padding: 16px !important;
+        background: #FFFFFF !important;
+        gap: 10px !important;
+    }
+
+    .item-text h3 {
+        font-family: "Alata", sans-serif;
+        font-size: 17px !important;
+        color: #261814 !important;
+    }
+
+    .item-category {
+        color: #75645D !important;
+        font-size: 13px !important;
+    }
+
+    .item-price {
+        color: #A83300 !important;
+        font-size: 17px !important;
+        font-weight: 900 !important;
+    }
+
+    .action-ctrl {
+        background: #FFF1ED !important;
+        border: 1px solid #E1BFB5 !important;
+        border-radius: 12px !important;
+    }
+
+    .action-btn {
+        color: #A83300 !important;
+        font-weight: 900 !important;
+    }
+
+    .qty-label {
+        color: #261814 !important;
+        font-weight: 800 !important;
+    }
+
+    /* Sticky desktop cart */
+    #cartBar.cart-bar {
+        position: fixed !important;
+        left: 0 !important;
+        right: 0 !important;
+        bottom: 0 !important;
+        width: 100% !important;
+        min-height: 78px !important;
+        background: #FFF8F6 !important;
+        border-top: 1px solid #E1BFB5 !important;
+        padding: 12px 35px !important;
+        border-radius: 0 !important;
+        box-shadow: 0 -5px 20px rgba(60, 30, 20, .07);
+        display: flex !important;
+        flex-direction: row !important;
+        justify-content: space-between !important;
+        align-items: center !important;
+        color: #261814 !important;
+    }
+
+    #cartBar .cart-text-area {
+        display: block !important;
+    }
+
+    #cartBar #cartBarTitle {
+        color: #261814 !important;
+        font-size: 15px !important;
+    }
+
+    #cartBar #cartTotalLabel {
+        color: #A83300 !important;
+        font-size: 19px !important;
+        font-weight: 900 !important;
+    }
+
+    #cartBar button {
+        background: #A83300 !important;
+        color: #FFFFFF !important;
+        border-radius: 30px !important;
+        padding: 13px 25px !important;
+        font-weight: 800 !important;
+    }
+
+}
+
+@media screen and (min-width: 1200px) {
+    .menu-list {
+        grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+        gap: 26px !important;
+    }
+
+    .photo-container {
+        height: 230px !important;
+    }
+}
+
 
     </style>
 <script src="/static/js/pwa.js" defer></script>
