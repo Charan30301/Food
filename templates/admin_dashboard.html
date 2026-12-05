@@ -1307,7 +1307,7 @@
                                 : '👨‍🍳 In Kitchen Queue';
                         const collectAmt = Number(order.counter_due_amount > 0 ? order.counter_due_amount : order.total_amount).toFixed(2);
                         const paidAdvance = Number(order.advance_amount || 0).toFixed(2);
-                        const advPct = Number(order.advance_percent || 20);
+                        const advPct = Number(order.advance_percent !== undefined ? order.advance_percent : 20);
                         const remPct = Math.max(0, Math.round((100 - advPct) * 100) / 100);
 
                         card.innerHTML = `
@@ -1324,10 +1324,7 @@
                             </div>
                             <div class="order-items-box">${itemsHtml}</div>
                             <div class="order-total-line" style="color:#b92c2c;"><span>Collect (${remPct}% Balance)</span><span>₹${collectAmt}</span></div>
-                            <div class="btn-card-grid">
-                                <button class="btn-counter-complete" onclick="event.stopPropagation(); markCounterPaymentComplete(${order.id}, '${collectAmt}')">✓ Paid</button>
-                                <button class="btn-action btn-cancel" onclick="event.stopPropagation(); cancelOrderWithPrompt(${order.id})">Cancel</button>
-                            </div>
+                            <button class="btn-counter-complete" onclick="event.stopPropagation(); markCounterPaymentComplete(${order.id}, '${collectAmt}')">✓ Payment Completed</button>
                         `;
                         counterGrid.appendChild(card);
                     });
