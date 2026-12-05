@@ -42,8 +42,15 @@
 </head>
 <body class="text-white antialiased">
   <div class="auth-layout relative min-h-screen w-full flex flex-col justify-end overflow-hidden">
-    <img src="https://lh3.googleusercontent.com/aida/ALJJyrA7f07vB5rDWi7ar6gpoWmy17KqK0bO3KIjofLScJZAwJEVvijnE67HboWT3LR-lo9FoKXClwBaIAVLMcNmabE8ChRdpZid7cI-KTDFXM4CCpSSlh34nUYy5cs-fHqMW5SUoZ_ZLNLHMJ9W-yAflUKfiHo1O0o6JyMtk_opXdVUKFIFrDzOLWH9X7VfwTXeUevtuMKWSGHlNjADTFuLUEUO5ZRbPq8wzbQbrj48G52C-WLDFMD-Qj-UJgY"
-      alt="Food bowls on a dark slate surface" class="absolute inset-0 h-full w-full object-cover object-center brightness-75 pointer-events-none">
+        <!-- Background Image -->
+    <div id="authBackground"
+         class="absolute inset-0 w-full h-full bg-cover bg-center bg-no-repeat"
+         style="
+           background-image: url('/static/images/yamcha-signin-background.webp');
+           filter: brightness(0.48);
+           z-index: 0;
+         ">
+    </div>
     <div class="absolute inset-0 bg-gradient-to-b from-black/20 via-black/45 to-black/80 pointer-events-none"></div>
 
     <header class="hero-copy relative z-10 flex flex-col gap-2 px-5 pt-14 pb-6">
