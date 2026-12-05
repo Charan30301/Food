@@ -678,6 +678,220 @@
             #mobileDetailsPrice { color: #927326; font-size: 1.25rem; font-weight: 800; margin-bottom: 8px; }
             #mobileDetailsStatus { color: #756f63; font-size: 0.85rem; font-weight: 600; }
         }
+        
+/* ===== YAMCHA MOBILE MENU DESIGN ===== */
+@media screen and (max-width: 768px) {
+
+    body {
+        background: #FFF8F6 !important;
+        color: #261814 !important;
+        padding-bottom: 110px !important;
+    }
+
+    header {
+        background: #FFF8F6 !important;
+        padding: 12px !important;
+        border-bottom: 1px solid #E1BFB5 !important;
+        box-shadow: 0 3px 12px rgba(60, 30, 20, .06);
+    }
+
+    .top-bar {
+        gap: 8px !important;
+    }
+
+    .back-rest-btn {
+        background: #FFFFFF !important;
+        border: 1px solid #E1BFB5 !important;
+        color: #A83300 !important;
+        border-radius: 12px !important;
+    }
+
+    .search-input {
+        background: #FFFFFF !important;
+        border: 1px solid #E1BFB5 !important;
+        border-radius: 13px !important;
+        height: 42px !important;
+    }
+
+    .profile-btn {
+        background: #A83300 !important;
+        color: #FFFFFF !important;
+        border: none !important;
+    }
+
+    .categories-container {
+        margin: 12px 0 8px !important;
+        padding: 0 12px !important;
+        gap: 9px !important;
+        overflow-x: auto !important;
+        scrollbar-width: none;
+    }
+
+    .categories-container::-webkit-scrollbar {
+        display: none;
+    }
+
+    .cat-btn {
+        background: #FFFFFF !important;
+        border: 1px solid #E1BFB5 !important;
+        color: #59413A !important;
+        border-radius: 999px !important;
+        padding: 10px 16px !important;
+        font-size: 13px !important;
+        font-weight: 700 !important;
+    }
+
+    .cat-btn.active {
+        background: #A83300 !important;
+        color: #FFFFFF !important;
+        border-color: #A83300 !important;
+        box-shadow: 0 4px 10px rgba(168, 51, 0, .2);
+    }
+
+    .menu-list {
+        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+        gap: 12px !important;
+        margin: 12px auto !important;
+        padding: 0 12px !important;
+    }
+
+    .item-card {
+        background: #FFFFFF !important;
+        border: 1px solid #E1BFB5 !important;
+        border-radius: 16px !important;
+        box-shadow: 0 4px 14px rgba(60, 30, 20, .06);
+        overflow: hidden;
+    }
+
+    .photo-container {
+        height: 135px !important;
+        background: #FFE9E3 !important;
+    }
+
+    .photo-container img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+    }
+
+    .action-ctrl {
+        background: #FFFFFF !important;
+        border: 1px solid #E1BFB5 !important;
+        border-radius: 12px !important;
+    }
+
+    .action-btn {
+        color: #A83300 !important;
+        font-weight: 900 !important;
+        padding: 7px 10px !important;
+    }
+
+    .qty-label {
+        color: #261814 !important;
+        font-weight: 800 !important;
+    }
+
+    .item-info {
+        padding: 10px !important;
+        background: #FFFFFF !important;
+        align-items: flex-start !important;
+        flex-direction: column !important;
+        gap: 5px !important;
+    }
+
+    .item-text h3 {
+        font-size: 13px !important;
+        font-weight: 800 !important;
+        color: #261814 !important;
+        white-space: normal !important;
+        display: -webkit-box !important;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+        overflow: hidden !important;
+        min-height: 32px;
+    }
+
+    .item-category {
+        font-size: 11px !important;
+        color: #75645D !important;
+    }
+
+    .item-price {
+        font-size: 15px !important;
+        font-weight: 900 !important;
+        color: #A83300 !important;
+    }
+
+    /* Bottom cart bar */
+    #cartBar.cart-bar {
+        position: fixed !important;
+        left: 12px !important;
+        right: 12px !important;
+        bottom: calc(12px + env(safe-area-inset-bottom)) !important;
+        width: auto !important;
+        height: 58px !important;
+        min-width: 0 !important;
+        min-height: 58px !important;
+        padding: 0 18px !important;
+        border-radius: 16px !important;
+        background: #A83300 !important;
+        color: #FFFFFF !important;
+        display: none;
+        flex-direction: row !important;
+        justify-content: space-between !important;
+        align-items: center !important;
+        gap: 10px !important;
+        box-shadow: 0 8px 24px rgba(168, 51, 0, .28);
+    }
+
+    #cartBar.cart-bar.visible {
+        display: flex !important;
+    }
+
+    #cartBar .mobile-cart-icon {
+        display: flex !important;
+        font-size: 21px !important;
+    }
+
+    #cartBar .cart-text-area {
+        display: block !important;
+        flex: 1;
+    }
+
+    #cartBar #cartBarTitle {
+        font-size: 14px !important;
+    }
+
+    #cartBar #cartTotalLabel {
+        background: transparent !important;
+        color: #FFFFFF !important;
+        font-size: 15px !important;
+        padding: 0 !important;
+    }
+
+    #orderPlacedBar {
+        left: 12px !important;
+        right: 12px !important;
+        bottom: 12px !important;
+        border-radius: 15px !important;
+    }
+}
+
+@media screen and (max-width: 380px) {
+    .menu-list {
+        gap: 8px !important;
+        padding: 0 8px !important;
+    }
+
+    .photo-container {
+        height: 115px !important;
+    }
+
+    .item-info {
+        padding: 8px !important;
+    }
+}
+
     </style>
 <script src="/static/js/pwa.js" defer></script>
 </head>
