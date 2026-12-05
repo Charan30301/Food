@@ -251,3 +251,12 @@ ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS advance_percent NUMERIC(5, 2) N
 
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS packing_cost NUMERIC(10, 2) NOT NULL DEFAULT 0.00;
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS advance_percent NUMERIC(5, 2) NOT NULL DEFAULT 20.00;
+
+-- ==========================================
+-- 10. Per-Restaurant Commission % & Full Counter Payment Flag
+-- ==========================================
+ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS commission_percent NUMERIC(5, 2) NOT NULL DEFAULT 0.00;
+ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS allow_full_counter_payment BOOLEAN NOT NULL DEFAULT FALSE;
+
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS commission_percent NUMERIC(5, 2) NOT NULL DEFAULT 0.00;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS commission_amount NUMERIC(10, 2) NOT NULL DEFAULT 0.00;

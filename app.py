@@ -85,8 +85,12 @@ def _ensure_restaurant_finance_columns(cur):
     cur.execute("ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS razorpay_webhook_secret_enc TEXT DEFAULT '';")
     cur.execute("ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS parcel_packing_cost NUMERIC(10, 2) NOT NULL DEFAULT 0.00;")
     cur.execute("ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS advance_percent NUMERIC(5, 2) NOT NULL DEFAULT 20.00;")
+    cur.execute("ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS commission_percent NUMERIC(5, 2) NOT NULL DEFAULT 0.00;")
+    cur.execute("ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS allow_full_counter_payment BOOLEAN NOT NULL DEFAULT FALSE;")
     cur.execute("ALTER TABLE orders ADD COLUMN IF NOT EXISTS packing_cost NUMERIC(10, 2) NOT NULL DEFAULT 0.00;")
     cur.execute("ALTER TABLE orders ADD COLUMN IF NOT EXISTS advance_percent NUMERIC(5, 2) NOT NULL DEFAULT 20.00;")
+    cur.execute("ALTER TABLE orders ADD COLUMN IF NOT EXISTS commission_percent NUMERIC(5, 2) NOT NULL DEFAULT 0.00;")
+    cur.execute("ALTER TABLE orders ADD COLUMN IF NOT EXISTS commission_amount NUMERIC(10, 2) NOT NULL DEFAULT 0.00;")
 
 
 def get_restaurant_razorpay_credentials(cur, restaurant_id):
@@ -300,7 +304,9 @@ def get_restaurant_by_id(cur, restaurant_id):
                COALESCE(is_active, TRUE) AS is_active,
                COALESCE(razorpay_key_id, '') AS razorpay_key_id,
                COALESCE(parcel_packing_cost, 0)::float AS parcel_packing_cost,
-               COALESCE(advance_percent, 20.0)::float AS advance_percent
+               COALESCE(advance_percent, 20.0)::float AS advance_percent,
+               COALESCE(commission_percent, 0.0)::float AS commission_percent,
+               COALESCE(allow_full_counter_payment, FALSE) AS allow_full_counter_payment
         FROM restaurants
         WHERE id = %s;
     """, (int(restaurant_id),))
@@ -752,7 +758,8 @@ def cart_page():
         test_mode=TEST_MODE,
         restaurant=rest,
         parcel_packing_cost=float(rest.get("parcel_packing_cost", 0.0)),
-        advance_percent=float(rest.get("advance_percent", 20.0))
+        advance_percent=float(rest.get("advance_percent", 20.0)),
+        allow_full_counter_payment=bool(rest.get("allow_full_counter_payment", False))
     )
 
 
@@ -1192,6 +1199,7 @@ def check_active_order():
             r_code = rest["code"] if rest else ""
             packing_cost = float(rest.get("parcel_packing_cost", 0.0)) if rest else 0.0
             advance_pct = float(rest.get("advance_percent", 20.0)) if rest else 20.0
+            allow_full_counter = bool(rest.get("allow_full_counter_payment", False)) if rest else False
             r_rzp_key = (rest.get("razorpay_key_id") or "").strip() or RAZORPAY_KEY_ID if rest else RAZORPAY_KEY_ID
             try:
                 tax_rate = float(get_setting("service_tax_percent", "5.0"))
@@ -1349,6 +1357,7 @@ def check_active_order():
                     "packing_cost": order.get("packing_cost", 0.0),
                     "parcel_packing_cost": packing_cost,
                     "advance_percent": order.get("order_advance_percent", advance_pct),
+                    "allow_full_counter_payment": allow_full_counter,
                     "rzp_key": r_rzp_key,
                     "total_amount": order["total_amount"],
                     "tax_amount": order["tax_amount"],
@@ -1373,6 +1382,7 @@ def check_active_order():
         "service_tax_percent": tax_rate,
         "parcel_packing_cost": packing_cost,
         "advance_percent": advance_pct,
+        "allow_full_counter_payment": allow_full_counter,
         "rzp_key": r_rzp_key,
         "tax_slabs": tax_slabs
     })
@@ -1423,15 +1433,18 @@ def submit_order_request():
                 daily_num = get_next_daily_order_number(cur, restaurant_id)
                 token_str = format_token_str(daily_num, rest["code"])
                 temp_gw_id = f"init_{os.urandom(8).hex()}"
+                items_only_amt = round(float(cart["total_price"]), 2)
                 packing_cost = round(float(rest.get("parcel_packing_cost", 0.0)), 2) if order_type == "parcel" else 0.0
                 adv_pct = round(float(rest.get("advance_percent", 20.0)), 2)
-                base_amt = round(float(cart["total_price"]) + packing_cost, 2)
+                comm_pct = round(float(rest.get("commission_percent", 0.0)), 2)
+                comm_amt = round(items_only_amt * (comm_pct / 100.0), 2)
+                base_amt = round(items_only_amt + packing_cost, 2)
 
                 cur.execute("""
-                    INSERT INTO orders (restaurant_id, user_email, items_code, total_amount, base_amount, packing_cost, advance_percent, gateway_order_id, payment_status, order_status, daily_order_number, token_display, order_type, payment_method, created_at, updated_at)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'pending', 'placed', %s, %s, %s, 'unselected', NOW(), NOW())
+                    INSERT INTO orders (restaurant_id, user_email, items_code, total_amount, base_amount, packing_cost, advance_percent, commission_percent, commission_amount, gateway_order_id, payment_status, order_status, daily_order_number, token_display, order_type, payment_method, created_at, updated_at)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'pending', 'placed', %s, %s, %s, 'unselected', NOW(), NOW())
                     RETURNING id, daily_order_number, token_display;
-                """, (int(restaurant_id), user_email, cart["cart_code"], base_amt, base_amt, packing_cost, adv_pct, temp_gw_id, daily_num, token_str, order_type))
+                """, (int(restaurant_id), user_email, cart["cart_code"], base_amt, base_amt, packing_cost, adv_pct, comm_pct, comm_amt, temp_gw_id, daily_num, token_str, order_type))
                 new_order = cur.fetchone()
 
                 _, _, _, r_cli = get_restaurant_razorpay_credentials(cur, restaurant_id)
@@ -1476,7 +1489,7 @@ def select_payment_method():
     data = request.get_json() or {}
     order_id = data.get("order_id")
     method = str(data.get("payment_method", "counter")).strip().lower()
-    if method not in ["counter", "online"]:
+    if method not in ["counter", "online", "counter_full"]:
         method = "counter"
 
     tax_rate = float(get_setting("service_tax_percent", "5.0"))
@@ -1509,8 +1522,12 @@ def select_payment_method():
                 return jsonify({"error": "Payment already initiated or completed for this order."}), 400
 
             rest = get_restaurant_by_id(cur, order["restaurant_id"])
+            if method == "counter_full" and not (rest and rest.get("allow_full_counter_payment")):
+                return jsonify({"error": "Full payment at counter is not enabled for this restaurant."}), 403
+
             packing_cost = round(float(rest.get("parcel_packing_cost", 0.0)), 2) if (rest and order["order_type"] == "parcel") else 0.0
             adv_pct = max(1.0, min(100.0, float(rest.get("advance_percent", 20.0)))) if rest else 20.0
+            comm_pct = max(0.0, min(100.0, float(rest.get("commission_percent", 0.0)))) if rest else 0.0
 
             parsed = parse_cart_code(order["items_code"])
             item_ids = list(parsed.keys())
@@ -1526,6 +1543,10 @@ def select_payment_method():
             else:
                 items_amount = max(0.0, float(order["total_amount"]) - float(order["tax_amount"]) - float(order.get("packing_cost", 0.0)))
 
+            items_amount = round(items_amount, 2)
+            # Commission is calculated ONLY on food items, excluding parcel packing and tax
+            commission_amount = round(items_amount * (comm_pct / 100.0), 2)
+
             # Fold parcel packing cost into items cost (base_amount)
             base_amount = round(items_amount + packing_cost, 2)
             r_key_id, _, _, r_cli = get_restaurant_razorpay_credentials(cur, order["restaurant_id"])
@@ -1537,6 +1558,17 @@ def select_payment_method():
                 counter_due_amount = 0.0
                 counter_fee = 0.0
                 real_gw_id = create_razorpay_order(final_total, order_id, rzp_client=r_cli)
+            elif method == "counter_full":
+                # 100% payment at counter: no online tax/platform fee & no commission collected
+                matched_slab = {"type": "flat", "value": 0.0}
+                tax_amount = 0.0
+                eff_rate = 0.0
+                commission_amount = 0.0
+                final_total = base_amount
+                advance_amount = 0.0
+                counter_fee = 0.0
+                counter_due_amount = base_amount
+                real_gw_id = f"counter_full_{order_id}_{os.urandom(4).hex()}"
             else:
                 tax_amount, eff_rate, matched_slab = calculate_slab_tax(base_amount, "partial")
                 base_adv = float(round(base_amount * (adv_pct / 100.0)))
@@ -1553,6 +1585,8 @@ def select_payment_method():
                     base_amount = %s,
                     packing_cost = %s,
                     advance_percent = %s,
+                    commission_percent = %s,
+                    commission_amount = %s,
                     total_amount = %s,
                     tax_amount = %s,
                     tax_rate = %s,
@@ -1563,7 +1597,7 @@ def select_payment_method():
                     updated_at = NOW()
                 WHERE id = %s;
             """, (
-                method, base_amount, packing_cost, adv_pct, final_total, tax_amount,
+                method, base_amount, packing_cost, adv_pct, comm_pct, commission_amount, final_total, tax_amount,
                 eff_rate,
                 advance_amount, counter_due_amount, counter_fee,
                 real_gw_id, order_id
@@ -2180,6 +2214,8 @@ def super_admin_list_restaurants():
                        COALESCE(r.is_active, TRUE) AS is_active,
                        COALESCE(r.parcel_packing_cost, 0)::float AS parcel_packing_cost,
                        COALESCE(r.advance_percent, 20.0)::float AS advance_percent,
+                       COALESCE(r.commission_percent, 0.0)::float AS commission_percent,
+                       COALESCE(r.allow_full_counter_payment, FALSE) AS allow_full_counter_payment,
                        COALESCE(r.razorpay_key_id, '') AS razorpay_key_id,
                        (COALESCE(r.razorpay_key_secret_enc, '') <> '') AS has_key_secret,
                        (COALESCE(r.razorpay_webhook_secret_enc, '') <> '') AS has_webhook_secret,
@@ -2218,6 +2254,11 @@ def super_admin_save_restaurant():
         advance_percent = max(1.0, min(100.0, round(float(request.form.get("advance_percent", "20") or 20), 2)))
     except (TypeError, ValueError):
         advance_percent = 20.0
+    try:
+        commission_percent = max(0.0, min(100.0, round(float(request.form.get("commission_percent", "0") or 0), 2)))
+    except (TypeError, ValueError):
+        commission_percent = 0.0
+    allow_full_counter_payment = request.form.get("allow_full_counter_payment", "false") == "true"
     rzp_key_id = request.form.get("razorpay_key_id", "").strip()
     rzp_key_secret = request.form.get("razorpay_key_secret", "").strip()
     rzp_webhook_secret = request.form.get("razorpay_webhook_secret", "").strip()
@@ -2264,20 +2305,20 @@ def super_admin_save_restaurant():
                         cur.execute("""
                             UPDATE restaurants
                             SET name = %s, code = %s, description = %s, photo_url = %s, password_hash = %s, is_active = %s,
-                                parcel_packing_cost = %s, advance_percent = %s, razorpay_key_id = %s,
+                                parcel_packing_cost = %s, advance_percent = %s, commission_percent = %s, allow_full_counter_payment = %s, razorpay_key_id = %s,
                                 razorpay_key_secret_enc = CASE WHEN %s <> '' THEN %s ELSE razorpay_key_secret_enc END,
                                 razorpay_webhook_secret_enc = CASE WHEN %s <> '' THEN %s ELSE razorpay_webhook_secret_enc END
                             WHERE id = %s;
-                        """, (name, raw_code, description, final_photo_url, p_hash, is_active, parcel_packing_cost, advance_percent, rzp_key_id, enc_secret, enc_secret, enc_webhook, enc_webhook, rid))
+                        """, (name, raw_code, description, final_photo_url, p_hash, is_active, parcel_packing_cost, advance_percent, commission_percent, allow_full_counter_payment, rzp_key_id, enc_secret, enc_secret, enc_webhook, enc_webhook, rid))
                     else:
                         cur.execute("""
                             UPDATE restaurants
                             SET name = %s, code = %s, description = %s, photo_url = %s, is_active = %s,
-                                parcel_packing_cost = %s, advance_percent = %s, razorpay_key_id = %s,
+                                parcel_packing_cost = %s, advance_percent = %s, commission_percent = %s, allow_full_counter_payment = %s, razorpay_key_id = %s,
                                 razorpay_key_secret_enc = CASE WHEN %s <> '' THEN %s ELSE razorpay_key_secret_enc END,
                                 razorpay_webhook_secret_enc = CASE WHEN %s <> '' THEN %s ELSE razorpay_webhook_secret_enc END
                             WHERE id = %s;
-                        """, (name, raw_code, description, final_photo_url, is_active, parcel_packing_cost, advance_percent, rzp_key_id, enc_secret, enc_secret, enc_webhook, enc_webhook, rid))
+                        """, (name, raw_code, description, final_photo_url, is_active, parcel_packing_cost, advance_percent, commission_percent, allow_full_counter_payment, rzp_key_id, enc_secret, enc_secret, enc_webhook, enc_webhook, rid))
                 else:
                     if not password or len(password) < 4:
                         return jsonify({"error": "Please set a password (min 4 chars) for the new restaurant"}), 400
@@ -2291,10 +2332,10 @@ def super_admin_save_restaurant():
 
                     p_hash = generate_password_hash(password)
                     cur.execute("""
-                        INSERT INTO restaurants (name, code, description, photo_url, password_hash, kitchen_open, menu_version, is_active, parcel_packing_cost, advance_percent, razorpay_key_id, razorpay_key_secret_enc, razorpay_webhook_secret_enc)
-                        VALUES (%s, %s, %s, %s, %s, TRUE, 1, %s, %s, %s, %s, %s, %s)
+                        INSERT INTO restaurants (name, code, description, photo_url, password_hash, kitchen_open, menu_version, is_active, parcel_packing_cost, advance_percent, commission_percent, allow_full_counter_payment, razorpay_key_id, razorpay_key_secret_enc, razorpay_webhook_secret_enc)
+                        VALUES (%s, %s, %s, %s, %s, TRUE, 1, %s, %s, %s, %s, %s, %s, %s, %s)
                         RETURNING id;
-                    """, (name, raw_code, description, final_photo_url, p_hash, is_active, parcel_packing_cost, advance_percent, rzp_key_id, enc_secret, enc_webhook))
+                    """, (name, raw_code, description, final_photo_url, p_hash, is_active, parcel_packing_cost, advance_percent, commission_percent, allow_full_counter_payment, rzp_key_id, enc_secret, enc_webhook))
                     new_rest = cur.fetchone()
 
                     # Seed default categories for the new restaurant
@@ -2621,8 +2662,11 @@ def complete_counter_payment():
             r_name = rest["name"] if rest else "Restaurant"
             r_code = rest["code"] if rest else ""
 
+            _ensure_restaurant_finance_columns(cur)
             cur.execute("""
-                SELECT user_email, order_status, payment_status, daily_order_number, COALESCE(token_display, '') AS token_display
+                SELECT user_email, order_status, payment_status, payment_method, daily_order_number,
+                       COALESCE(token_display, '') AS token_display,
+                       COALESCE(base_amount, total_amount)::float AS base_amount
                 FROM orders WHERE id = %s AND restaurant_id = %s;
             """, (order_id, r_id))
             row = cur.fetchone()
@@ -2634,12 +2678,17 @@ def complete_counter_payment():
             cur_order_status = row["order_status"]
             token_str = row["token_display"] or format_token_str(row["daily_order_number"], r_code)
 
+            # For 100% counter payment (was_partial == False), no tax or commission is collected and total_amount = base_amount
             cur.execute("""
                 UPDATE orders
                 SET payment_status = 'paid',
-                    payment_method = 'counter',
+                    payment_method = CASE WHEN %s THEN 'counter' ELSE 'counter_full' END,
+                    tax_amount = CASE WHEN %s THEN tax_amount ELSE 0.00 END,
+                    tax_rate = CASE WHEN %s THEN tax_rate ELSE 0.00 END,
+                    commission_amount = CASE WHEN %s THEN commission_amount ELSE 0.00 END,
+                    total_amount = CASE WHEN %s THEN total_amount ELSE base_amount END,
                     counter_due_amount = 0.00,
-                    total_paid = total_amount::float,
+                    total_paid = CASE WHEN %s THEN total_amount::float ELSE base_amount::float END,
                     payment_id = CASE
                         WHEN payment_id IS NOT NULL AND payment_id <> '' THEN payment_id || ' + ' || %s
                         ELSE %s
@@ -2649,7 +2698,11 @@ def complete_counter_payment():
                     updated_at = NOW()
                 WHERE id = %s AND restaurant_id = %s
                 RETURNING to_char((COALESCE(ready_at, NOW()) + INTERVAL '5 minutes') AT TIME ZONE 'Asia/Kolkata', 'HH12:MI AM') AS pickup_by_time;
-            """, (f"cash_counter_{os.urandom(4).hex()}", f"cash_counter_{os.urandom(4).hex()}", order_id, r_id))
+            """, (
+                was_partial, was_partial, was_partial, was_partial, was_partial, was_partial,
+                f"cash_counter_{os.urandom(4).hex()}", f"cash_counter_{os.urandom(4).hex()}",
+                order_id, r_id
+            ))
             updated_row = cur.fetchone()
             pickup_by_str = updated_row["pickup_by_time"] if updated_row else (datetime.now(IST) + timedelta(minutes=5)).strftime("%I:%M %p")
 
@@ -2696,6 +2749,7 @@ def admin_get_orders():
         with conn.cursor() as cur:
             rest = get_restaurant_by_id(cur, r_id)
             kitchen_open = bool(rest["kitchen_open"]) if rest else True
+            allow_full_counter = bool(rest.get("allow_full_counter_payment", False)) if rest else False
             r_code = rest["code"] if rest else ""
 
             cur.execute("ALTER TABLE orders ADD COLUMN IF NOT EXISTS order_type VARCHAR(20) DEFAULT 'dine_in';")
@@ -2773,6 +2827,8 @@ def admin_get_orders():
             active_orders.append(order_dict)
             if o.get("payment_method") == "counter" and o["payment_status"] == "partial":
                 counter_bills.append(order_dict)
+            elif allow_full_counter and o["payment_status"] == "pending":
+                counter_bills.append(order_dict)
 
     return jsonify({
         "new_orders": new_orders,
@@ -2781,7 +2837,8 @@ def admin_get_orders():
         "new_count": len(new_orders),
         "active_count": len(active_orders),
         "counter_count": len(counter_bills),
-        "kitchen_open": kitchen_open
+        "kitchen_open": kitchen_open,
+        "allow_full_counter_payment": allow_full_counter
     })
 
 
@@ -2865,6 +2922,7 @@ def admin_statistics():
     try:
         with get_db() as conn:
             with conn.cursor() as cur:
+                _ensure_restaurant_finance_columns(cur)
                 rest = get_restaurant_by_id(cur, r_id)
                 r_code = rest["code"] if rest else ""
                 cur.execute("ALTER TABLE orders ADD COLUMN IF NOT EXISTS tax_amount NUMERIC(10,2) NOT NULL DEFAULT 0.00;")
@@ -2876,18 +2934,29 @@ def admin_statistics():
                         COUNT(*) FILTER (WHERE order_status <> 'cancelled')::int AS orders,
                         COALESCE(SUM(
                             CASE
+                                WHEN payment_status = 'paid' AND payment_method = 'counter_full' THEN total_amount
                                 WHEN payment_status = 'paid' AND payment_method = 'counter' THEN GREATEST(total_amount - COALESCE(advance_amount, 0), 0)
                                 ELSE 0
                             END
                         ), 0)::float AS cash_received,
                         COALESCE(SUM(
                             CASE
-                                WHEN payment_status = 'paid' AND payment_method = 'online' THEN total_amount
-                                WHEN payment_status IN ('paid', 'partial') AND payment_method = 'counter' THEN COALESCE(advance_amount, 0)
+                                WHEN payment_status = 'paid' AND payment_method = 'online'
+                                    THEN GREATEST(total_amount - COALESCE(tax_amount, 0) - COALESCE(commission_amount, 0), 0)
+                                WHEN payment_status = 'paid' AND payment_method = 'counter'
+                                    THEN GREATEST(COALESCE(advance_amount, 0) - COALESCE(tax_amount, 0) - COALESCE(commission_amount, 0), 0)
+                                WHEN payment_status = 'partial' AND payment_method = 'counter'
+                                    THEN GREATEST(COALESCE(advance_amount, 0) - COALESCE(tax_amount, 0), 0)
                                 ELSE 0
                             END
                         ), 0)::float AS online_received,
-                        COALESCE(SUM(tax_amount) FILTER (WHERE payment_status = 'paid'), 0)::float AS tax_collected
+                        COALESCE(SUM(
+                            CASE
+                                WHEN payment_status = 'paid' AND payment_method IN ('online', 'counter')
+                                    THEN COALESCE(tax_amount, 0) + COALESCE(commission_amount, 0)
+                                ELSE 0
+                            END
+                        ), 0)::float AS tax_collected
                     FROM orders
                     WHERE restaurant_id = %s
                       AND (created_at AT TIME ZONE 'Asia/Kolkata')::date = (NOW() AT TIME ZONE 'Asia/Kolkata')::date;
@@ -2902,7 +2971,8 @@ def admin_statistics():
                            o.order_status, o.payment_status,
                            COALESCE(o.payment_method, 'unselected') AS payment_method,
                            COALESCE(o.total_amount, 0)::float AS total_amount,
-                           COALESCE(o.tax_amount, 0)::float AS tax_amount
+                           COALESCE(o.tax_amount, 0)::float AS tax_amount,
+                           COALESCE(o.commission_amount, 0)::float AS commission_amount
                     FROM orders o
                     LEFT JOIN users u ON o.user_email = u.email
                     WHERE o.restaurant_id = %s
@@ -2916,18 +2986,29 @@ def admin_statistics():
                            COUNT(o.id) FILTER (WHERE o.order_status <> 'cancelled')::int AS orders,
                            COALESCE(SUM(
                                CASE
+                                   WHEN o.payment_status = 'paid' AND o.payment_method = 'counter_full' THEN o.total_amount
                                    WHEN o.payment_status = 'paid' AND o.payment_method = 'counter' THEN GREATEST(o.total_amount - COALESCE(o.advance_amount, 0), 0)
                                    ELSE 0
                                END
                            ), 0)::float AS cash_received,
                            COALESCE(SUM(
                                CASE
-                                   WHEN o.payment_status = 'paid' AND o.payment_method = 'online' THEN o.total_amount
-                                   WHEN o.payment_status IN ('paid', 'partial') AND o.payment_method = 'counter' THEN COALESCE(o.advance_amount, 0)
+                                   WHEN o.payment_status = 'paid' AND o.payment_method = 'online'
+                                       THEN GREATEST(o.total_amount - COALESCE(o.tax_amount, 0) - COALESCE(o.commission_amount, 0), 0)
+                                   WHEN o.payment_status = 'paid' AND o.payment_method = 'counter'
+                                       THEN GREATEST(COALESCE(o.advance_amount, 0) - COALESCE(o.tax_amount, 0) - COALESCE(o.commission_amount, 0), 0)
+                                   WHEN o.payment_status = 'partial' AND o.payment_method = 'counter'
+                                       THEN GREATEST(COALESCE(o.advance_amount, 0) - COALESCE(o.tax_amount, 0), 0)
                                    ELSE 0
                                END
                            ), 0)::float AS online_received,
-                           COALESCE(SUM(o.tax_amount) FILTER (WHERE o.payment_status = 'paid'), 0)::float AS tax_collected
+                           COALESCE(SUM(
+                               CASE
+                                   WHEN o.payment_status = 'paid' AND o.payment_method IN ('online', 'counter')
+                                       THEN COALESCE(o.tax_amount, 0) + COALESCE(o.commission_amount, 0)
+                                   ELSE 0
+                               END
+                           ), 0)::float AS tax_collected
                     FROM generate_series((NOW() AT TIME ZONE 'Asia/Kolkata')::date - INTERVAL '29 days',
                                          (NOW() AT TIME ZONE 'Asia/Kolkata')::date, INTERVAL '1 day') AS d(day)
                     LEFT JOIN orders o
@@ -2943,18 +3024,29 @@ def admin_statistics():
                            COUNT(o.id) FILTER (WHERE o.order_status <> 'cancelled')::int AS orders,
                            COALESCE(SUM(
                                CASE
+                                   WHEN o.payment_status = 'paid' AND o.payment_method = 'counter_full' THEN o.total_amount
                                    WHEN o.payment_status = 'paid' AND o.payment_method = 'counter' THEN GREATEST(o.total_amount - COALESCE(o.advance_amount, 0), 0)
                                    ELSE 0
                                END
                            ), 0)::float AS cash_received,
                            COALESCE(SUM(
                                CASE
-                                   WHEN o.payment_status = 'paid' AND o.payment_method = 'online' THEN o.total_amount
-                                   WHEN o.payment_status IN ('paid', 'partial') AND o.payment_method = 'counter' THEN COALESCE(o.advance_amount, 0)
+                                   WHEN o.payment_status = 'paid' AND o.payment_method = 'online'
+                                       THEN GREATEST(o.total_amount - COALESCE(o.tax_amount, 0) - COALESCE(o.commission_amount, 0), 0)
+                                   WHEN o.payment_status = 'paid' AND o.payment_method = 'counter'
+                                       THEN GREATEST(COALESCE(o.advance_amount, 0) - COALESCE(o.tax_amount, 0) - COALESCE(o.commission_amount, 0), 0)
+                                   WHEN o.payment_status = 'partial' AND o.payment_method = 'counter'
+                                       THEN GREATEST(COALESCE(o.advance_amount, 0) - COALESCE(o.tax_amount, 0), 0)
                                    ELSE 0
                                END
                            ), 0)::float AS online_received,
-                           COALESCE(SUM(o.tax_amount) FILTER (WHERE o.payment_status = 'paid'), 0)::float AS tax_collected
+                           COALESCE(SUM(
+                               CASE
+                                   WHEN o.payment_status = 'paid' AND o.payment_method IN ('online', 'counter')
+                                       THEN COALESCE(o.tax_amount, 0) + COALESCE(o.commission_amount, 0)
+                                   ELSE 0
+                               END
+                           ), 0)::float AS tax_collected
                     FROM generate_series(
                         date_trunc('month', (NOW() AT TIME ZONE 'Asia/Kolkata')::date) - INTERVAL '5 months',
                         date_trunc('month', (NOW() AT TIME ZONE 'Asia/Kolkata')::date),
@@ -2983,18 +3075,25 @@ def admin_statistics():
             "online_received": round(today_row["online_received"] or 0, 2),
             "tax_collected": round(today_row["tax_collected"] or 0, 2)
         }
-        today_orders = [{
-            "id": row["id"],
-            "daily_order_number": row["daily_order_number"],
-            "token_display": row["token_display"] or format_token_str(row["daily_order_number"], r_code),
-            "username": row["username"],
-            "time": row["order_time"] or "—",
-            "status": row["order_status"],
-            "payment_status": row["payment_status"],
-            "payment_method": row["payment_method"],
-            "total_amount": round(row["total_amount"] or 0, 2),
-            "tax_amount": round(row["tax_amount"] or 0, 2)
-        } for row in today_orders_rows]
+        today_orders = []
+        for row in today_orders_rows:
+            pm = row["payment_method"]
+            ps = row["payment_status"]
+            # Commission applies to online & partial-counter orders (not 100% counter_full)
+            eff_comm = (row["commission_amount"] or 0.0) if pm in ("online", "counter") else 0.0
+            tax_plus_comm = round((row["tax_amount"] or 0.0) + eff_comm, 2)
+            today_orders.append({
+                "id": row["id"],
+                "daily_order_number": row["daily_order_number"],
+                "token_display": row["token_display"] or format_token_str(row["daily_order_number"], r_code),
+                "username": row["username"],
+                "time": row["order_time"] or "—",
+                "status": row["order_status"],
+                "payment_status": ps,
+                "payment_method": pm,
+                "total_amount": round(row["total_amount"] or 0, 2),
+                "tax_amount": tax_plus_comm
+            })
         return jsonify({"today": today, "today_orders": today_orders, "daily": serialise(daily_rows), "monthly": serialise(monthly_rows)})
     except Exception as exc:
         app.logger.exception("Could not build admin statistics: %s", exc)

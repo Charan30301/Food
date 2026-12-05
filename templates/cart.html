@@ -515,6 +515,14 @@
                     <strong style="color:#047857; display:block; margin-top:4px;" id="onlinePayLabel">Pay Now: ₹0.00</strong>
                 </div>
             </button>
+            <button type="button" class="pay-choice-btn" id="counterFullChoiceBtn" style="display:none;" onclick="executePaymentChoice('counter_full')">
+                <div class="pay-choice-icon">💵</div>
+                <div class="pay-choice-info">
+                    <h4>Pay Full at Counter (100%)</h4>
+                    <span id="counterFullDescLabel">Items Cost: ₹0.00 • Tax (Platform Fee): ₹0.00 • Full Payment: ₹0.00</span>
+                    <strong style="color:#92400e; display:block; margin-top:4px;" id="counterFullPayLabel">Pay at Counter: ₹0.00</strong>
+                </div>
+            </button>
         </div>
 
         <button type="button" class="btn-dialog-secondary" style="width:100%;" onclick="closePaymentMethodModal()">Back</button>
@@ -544,6 +552,7 @@
     let cartTotal = 0;
     let parcelPackingCost = Number(JSON.parse('{{ parcel_packing_cost|default(0)|tojson|safe }}'));
     let advancePercent = Number(JSON.parse('{{ advance_percent|default(20)|tojson|safe }}'));
+    let allowFullCounterPayment = Boolean(JSON.parse('{{ allow_full_counter_payment|default(false)|tojson|safe }}'));
     let submittedOrderId = null;
     let currentActiveOrder = null;
     let timerInterval = null;
@@ -699,6 +708,9 @@
                 if (statusData.advance_percent !== undefined) {
                     advancePercent = Number(statusData.advance_percent);
                 }
+                if (statusData.allow_full_counter_payment !== undefined) {
+                    allowFullCounterPayment = Boolean(statusData.allow_full_counter_payment);
+                }
                 if (statusData.rzp_key) {
                     RZP_KEY_ID = statusData.rzp_key;
                 }
@@ -813,6 +825,17 @@
         document.getElementById("onlineDescLabel").innerHTML = `Items Cost: <strong>₹${baseAmt.toFixed(2)}</strong> • Tax (Platform Fee): <strong>₹${completeTax.taxAmount.toFixed(2)}</strong> • Full Payment: <strong>₹${onlineFullPayment}</strong>`;
         document.getElementById("onlinePayLabel").textContent = `Full Payment: ₹${onlineFullPayment}`;
 
+        const fullCounterBtn = document.getElementById("counterFullChoiceBtn");
+        if (fullCounterBtn) {
+            if (allowFullCounterPayment) {
+                fullCounterBtn.style.display = "flex";
+                document.getElementById("counterFullDescLabel").innerHTML = `Items Cost: <strong>₹${baseAmt.toFixed(2)}</strong> • Tax (Platform Fee): <strong>₹0.00</strong> • Full Payment: <strong>₹${baseAmt.toFixed(2)}</strong>`;
+                document.getElementById("counterFullPayLabel").textContent = `Pay at Counter: ₹${baseAmt.toFixed(2)}`;
+            } else {
+                fullCounterBtn.style.display = "none";
+            }
+        }
+
         document.getElementById("paymentMethodModal").classList.add("open");
     }
 
@@ -871,7 +894,17 @@
             return;
         }
 
-        // Both 'online' (100%) and 'counter' (20% rounded advance) verify through Razorpay (or Test Mode bypass)
+        if (method === 'counter_full') {
+            showThemedPopup({
+                title: "Pay Full Amount at Counter",
+                message: `Please pay ₹${Number(currentActiveOrder.base_amount || 0).toFixed(2)} directly at the restaurant counter so Reception can mark your payment completed and send your order to the kitchen.`,
+                icon: "💵",
+                confirmText: "OK"
+            });
+            return;
+        }
+
+        // Both 'online' (100%) and 'counter' (advance) verify through Razorpay (or Test Mode bypass)
         launchPaymentFlow(currentActiveOrder);
     }
 

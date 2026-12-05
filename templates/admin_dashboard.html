@@ -699,11 +699,21 @@
 
             <div class="section-box" id="counterOrdersSection" style="display:none; border-left: 4px solid var(--purple);">
                 <div class="section-header">
-                    <div class="section-title"><span>🧾 Counter Cash Bills</span></div>
-                    <span style="font-size:0.72rem; color:var(--text-muted);">Collect cash at counter</span>
+                    <div class="section-title"><span>🧾 Partial Orders — Pending Counter Balance</span></div>
+                    <span style="font-size:0.72rem; color:var(--text-muted);">Remaining balance due at counter</span>
                 </div>
                 <div class="orders-grid" id="counterOrdersGrid">
-                    <div style="color:var(--text-muted); padding:0.65rem;">No counter cash bills waiting for payment.</div>
+                    <div style="color:var(--text-muted); padding:0.65rem;">No partial counter bills waiting for balance.</div>
+                </div>
+
+                <div id="fullCounterOrdersWrapper" style="display:none; margin-top:1.1rem; padding-top:0.9rem; border-top:1.5px dashed #ded3b8;">
+                    <div class="section-header">
+                        <div class="section-title"><span>💵 Full Payment — Pending at Counter</span></div>
+                        <span style="font-size:0.72rem; color:var(--text-muted);">Collect 100% bill at counter</span>
+                    </div>
+                    <div class="orders-grid" id="fullCounterOrdersGrid">
+                        <div style="color:var(--text-muted); padding:0.65rem;">No full-payment counter orders pending.</div>
+                    </div>
                 </div>
             </div>
         </section>
@@ -1272,11 +1282,16 @@
                     });
                 }
 
-                if (!data.counter_bills || data.counter_bills.length === 0) {
-                    counterGrid.innerHTML = '<div style="color:var(--text-muted); padding:0.65rem;">No counter cash bills waiting for payment.</div>';
+                const partialCounterBills = (data.counter_bills || []).filter(o => o.payment_status === 'partial');
+                const fullPendingCounterBills = (data.counter_bills || []).filter(o => o.payment_status !== 'partial');
+                const fullCounterWrapper = document.getElementById("fullCounterOrdersWrapper");
+                const fullCounterGrid = document.getElementById("fullCounterOrdersGrid");
+
+                if (partialCounterBills.length === 0) {
+                    counterGrid.innerHTML = '<div style="color:var(--text-muted); padding:0.65rem;">No partial counter bills waiting for balance.</div>';
                 } else {
                     counterGrid.innerHTML = "";
-                    data.counter_bills.forEach(order => {
+                    partialCounterBills.forEach(order => {
                         const card = document.createElement("div");
                         card.className = "order-card order-card-unpaid";
                         card.onclick = () => openOrderItemsModal(order.id);
@@ -1313,6 +1328,46 @@
                         `;
                         counterGrid.appendChild(card);
                     });
+                }
+
+                if (data.allow_full_counter_payment || fullPendingCounterBills.length > 0) {
+                    fullCounterWrapper.style.display = "block";
+                    if (fullPendingCounterBills.length === 0) {
+                        fullCounterGrid.innerHTML = '<div style="color:var(--text-muted); padding:0.65rem;">No full-payment counter orders pending.</div>';
+                    } else {
+                        fullCounterGrid.innerHTML = "";
+                        fullPendingCounterBills.forEach(order => {
+                            const card = document.createElement("div");
+                            card.className = "order-card order-card-unpaid";
+                            card.onclick = () => openOrderItemsModal(order.id);
+
+                            const itemsHtml = order.items.map(i => `<div class="order-item-line"><span>${i.name} × ${i.quantity}</span><span>₹${i.subtotal.toFixed(2)}</span></div>`).join('');
+                            const typeBadge = order.order_type === 'parcel' 
+                                ? `<span class="order-type-badge parcel">📦 Parcel</span>`
+                                : `<span class="order-type-badge dine_in">🍽 Dine In</span>`;
+                            const fullBaseAmt = Number(order.base_amount > 0 ? order.base_amount : order.total_amount).toFixed(2);
+
+                            card.innerHTML = `
+                                <div class="order-head">
+                                    <div>
+                                        <div style="display:flex; align-items:center; gap:0.25rem;">
+                                            <span class="token-tag" style="background:#b45309;">Token #${order.token_display || order.daily_order_number}</span>
+                                            ${typeBadge}
+                                        </div>
+                                        <div style="font-weight:700; margin-top:0.2rem; font-size:0.9rem;">${order.username}</div>
+                                        <div style="font-size:0.74rem; font-weight:700; color:#b45309; margin-top:2px;">⏳ Awaiting 100% Counter Payment</div>
+                                    </div>
+                                    <span class="order-pay-method-badge counter" style="background:#fef3c7; color:#92400e; border-color:#fde68a;">💵 Full Cash</span>
+                                </div>
+                                <div class="order-items-box">${itemsHtml}</div>
+                                <div class="order-total-line" style="color:#b92c2c;"><span>Collect Full (No Tax)</span><span>₹${fullBaseAmt}</span></div>
+                                <button class="btn-counter-complete" onclick="event.stopPropagation(); markCounterPaymentComplete(${order.id}, '${fullBaseAmt}')">✓ Payment Completed</button>
+                            `;
+                            fullCounterGrid.appendChild(card);
+                        });
+                    }
+                } else {
+                    fullCounterWrapper.style.display = "none";
                 }
             } catch (err) {}
         }

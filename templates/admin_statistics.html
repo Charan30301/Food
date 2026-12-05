@@ -286,7 +286,7 @@ function todayOrdersHTML(rows) {
       <td>${safe(o.time)}</td>
       <td>${safe(o.status)}</td>
       <td>${safe(o.payment_status)}</td>
-      <td>${safe(o.payment_method === 'counter' ? 'Counter' : o.payment_method === 'online' ? 'Online' : o.payment_method)}</td>
+      <td>${safe((o.payment_method === 'counter' || o.payment_method === 'counter_full') ? 'Counter' : o.payment_method === 'online' ? 'Online' : o.payment_method)}</td>
       <td>${money(o.total_amount)}</td>
       <td>${money(o.tax_amount)}</td>
     </tr>
@@ -324,7 +324,7 @@ async function loadStatistics() {
       metric('Total Orders', t.orders, 'orders') +
       metric('Cash Recv', money(t.cash_received), 'cash') +
       metric('Online Recv', money(t.online_received), 'online') +
-      metric('Tax Coll', money(t.tax_collected), 'tax');
+      metric('Tax + Comm', money(t.tax_collected), 'tax');
 
     document.getElementById('todayOrderRows').innerHTML = todayOrdersHTML(data.today_orders || []);
     document.getElementById('dailyRows').innerHTML = rowsHTML(data.daily || []);
