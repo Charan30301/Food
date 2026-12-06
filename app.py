@@ -789,10 +789,10 @@ def customer_webmanifest():
         "description": "Preorder fresh food and track your live order token.",
         "start_url": "/",
         "scope": "/",
-        "display": "standalone",
+        "display": "fullscreen",
         "orientation": "portrait",
-        "background_color": "#1A110F",
-        "theme_color": "#1A110F",
+        "background_color": "#fbf9f2",
+        "theme_color": "#fbf9f2",
         "icons": [
             {
                 "src": "/static/icons/icon-192.png",
@@ -811,7 +811,6 @@ def customer_webmanifest():
     resp = jsonify(manifest)
     resp.headers["Content-Type"] = "application/manifest+json"
     return resp
-
 
 @app.route('/installs1')
 def installs1():

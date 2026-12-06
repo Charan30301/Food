@@ -4,7 +4,9 @@
     <meta charset="UTF-8">
     <link rel="manifest" href="/manifest/customer.webmanifest">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-    <title>Choose Restaurant - Food Preorder</title>
+    <meta name="theme-color" content="#fbf9f2">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <style>
         :root {
             --ivory: #f7f3e8;
@@ -37,6 +39,7 @@
             backdrop-filter: blur(14px);
             padding: 0.75rem 1rem;
             box-shadow: 0 3px 15px rgba(80, 60, 25, 0.05);
+            padding-top: max(0.75rem, env(safe-area-inset-top)) !important;
         }
         .top-bar {
             max-width: 1200px;
