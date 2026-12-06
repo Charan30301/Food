@@ -766,6 +766,53 @@ def logout():
     return redirect(url_for("index"))
 
 
+
+# ==========================================
+# PWA Manifest & Root Service Worker
+# ==========================================
+@app.route("/sw.js")
+def service_worker_js():
+    from flask import send_from_directory, make_response
+    resp = make_response(send_from_directory(app.root_path, "sw.js"))
+    resp.headers["Content-Type"] = "application/javascript"
+    resp.headers["Service-Worker-Allowed"] = "/"
+    resp.headers["Cache-Control"] = "no-cache"
+    return resp
+
+
+@app.route("/manifest/customer.webmanifest")
+def customer_webmanifest():
+    manifest = {
+        "id": "/",
+        "name": "Yamcha - Food Preorder",
+        "short_name": "Yamcha",
+        "description": "Preorder fresh food and track your live order token.",
+        "start_url": "/",
+        "scope": "/",
+        "display": "standalone",
+        "orientation": "portrait",
+        "background_color": "#1A110F",
+        "theme_color": "#1A110F",
+        "icons": [
+            {
+                "src": "/static/icons/icon-192.png",
+                "sizes": "192x192",
+                "type": "image/png",
+                "purpose": "any maskable"
+            },
+            {
+                "src": "/static/icons/icon-512.png",
+                "sizes": "512x512",
+                "type": "image/png",
+                "purpose": "any maskable"
+            }
+        ]
+    }
+    resp = jsonify(manifest)
+    resp.headers["Content-Type"] = "application/manifest+json"
+    return resp
+
+
 @app.route('/installs1')
 def installs1():
     return render_template('installs1.html')
