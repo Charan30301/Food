@@ -8,7 +8,7 @@
     <link rel="apple-touch-icon" href="/static/icons/icon-192.png">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-title" content="Yamcha">
-    <title>Install Yamcha App (PWA)</title>
+    <title>Install Yamcha App</title>
     <script src="/static/js/pwa.js" defer></script>
     <style>
         * {
@@ -88,80 +88,51 @@
         .btn-install:active {
             transform: scale(0.98);
         }
+        .btn-install:disabled {
+            opacity: 0.75;
+            cursor: wait;
+        }
         .btn-open-login {
             display: inline-block;
-            margin-top: 14px;
+            margin-top: 16px;
             color: #D93D1A;
             font-weight: 700;
             font-size: 14px;
             text-decoration: none;
-        }
-        .guide-box {
-            display: none;
-            margin-top: 18px;
-            background: #FFF8F6;
-            border: 1px solid #F3D1C8;
-            border-radius: 12px;
-            padding: 14px;
-            text-align: left;
-            font-size: 13px;
-            color: #3B0900;
-            line-height: 1.5;
-        }
-        .guide-box.show {
-            display: block;
-        }
-        .guide-box strong {
-            display: block;
-            margin-bottom: 4px;
-            font-size: 13.5px;
-        }
-        .note {
-            margin-top: 18px;
-            font-size: 12px;
-            color: #786A66;
         }
     </style>
 </head>
 <body>
     <div class="card">
         <img src="/static/icons/icon-192.png" alt="Yamcha App Icon" class="app-logo">
-        <span class="pill">Instant Web App • No APK Needed</span>
+        <span class="pill">Customer App</span>
         <h1>Install Yamcha</h1>
-        <p>Install the Yamcha Customer App directly to your home screen for instant sign-in, fast food preordering, and live order tracking.</p>
+        <p>Add Yamcha to your home screen for instant sign-in, fast food preordering, and live order tracking.</p>
 
         <button type="button" id="installPwaBtn" class="btn-install" onclick="handleInstallClick()">
             <span>📲</span> <span id="installBtnText">Install App</span>
         </button>
 
-        <div id="manualGuideBox" class="guide-box">
-            <strong>How to add to your Home Screen:</strong>
-            <div id="manualStepsText"></div>
-        </div>
-
         <a href="/" class="btn-open-login">Continue to Sign In →</a>
-
-        <div class="note">Works on Android, iPhone (Safari), and Desktop Chrome/Edge. Opens directly on the Sign In screen.</div>
     </div>
 
     <script>
+        const installBtn = document.getElementById('installPwaBtn');
         const btnText = document.getElementById('installBtnText');
-        const guideBox = document.getElementById('manualGuideBox');
-        const stepsText = document.getElementById('manualStepsText');
 
         const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
         if (isStandalone) {
-            btnText.textContent = 'App Already Installed';
+            btnText.textContent = 'Open App';
         }
 
         window.addEventListener('yamcha:install-available', () => {
-            btnText.textContent = 'Install Yamcha App';
-            guideBox.classList.remove('show');
+            btnText.textContent = 'Install App';
+            installBtn.disabled = false;
         });
 
         window.addEventListener('yamcha:app-installed', () => {
-            btnText.textContent = 'Installed! Open from Home Screen';
-            guideBox.classList.remove('show');
+            btnText.textContent = 'Installed ✓';
+            installBtn.disabled = false;
         });
 
         async function handleInstallClick() {
@@ -169,16 +140,19 @@
                 window.location.href = '/';
                 return;
             }
-            const result = window.triggerYamchaPwaInstall ? await window.triggerYamchaPwaInstall() : 'manual';
+            installBtn.disabled = true;
+            btnText.textContent = 'Preparing Install...';
+
+            const result = window.triggerYamchaPwaInstall ? await window.triggerYamchaPwaInstall() : 'unavailable';
+
+            installBtn.disabled = false;
             if (result === 'accepted') {
                 btnText.textContent = 'Installing...';
-            } else if (result === 'manual') {
-                const ua = navigator.userAgent || '';
-                const isIOS = /iPhone|iPad|iPod/i.test(ua);
-                stepsText.innerHTML = isIOS
-                    ? '1. Tap the <b>Share</b> button (□↑) at the bottom of Safari.<br>2. Scroll down and tap <b>"Add to Home Screen"</b>.<br>3. Tap <b>Add</b> — the app will open straight to the Sign In page.'
-                    : '1. Tap the browser menu (<b>⋮</b> in Chrome/Edge).<br>2. Select <b>"Install app"</b> or <b>"Add to Home screen"</b>.<br>3. Confirm <b>Install</b> — the app will open straight to the Sign In page.';
-                guideBox.classList.add('show');
+            } else if (result === 'dismissed') {
+                btnText.textContent = 'Install App';
+            } else {
+                // App is already installed or browser already queued it; open Sign In directly
+                window.location.href = '/';
             }
         }
     </script>

@@ -21,12 +21,26 @@
   });
 
   window.triggerYamchaPwaInstall = async function () {
+    if (!window.__deferredInstallPrompt) {
+      await new Promise((resolve) => {
+        const timer = setTimeout(resolve, 2500);
+        window.addEventListener(
+          'yamcha:install-available',
+          () => {
+            clearTimeout(timer);
+            resolve();
+          },
+          { once: true }
+        );
+      });
+    }
+
     if (window.__deferredInstallPrompt) {
       window.__deferredInstallPrompt.prompt();
       const choice = await window.__deferredInstallPrompt.userChoice;
       window.__deferredInstallPrompt = null;
       return choice && choice.outcome === 'accepted' ? 'accepted' : 'dismissed';
     }
-    return 'manual';
+    return 'unavailable';
   };
 })();
